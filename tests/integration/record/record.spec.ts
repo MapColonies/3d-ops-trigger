@@ -87,7 +87,7 @@ describe('record', function () {
         const { calls } = jobnik;
 
         expect(calls.job?.name).toBe('3D-Ingestion');
-        expect(calls.stages).toEqual(['validate-shapefiles', 'plan-upload', 'upload-files', 'insert-parts', 'insert-record']);
+        expect(calls.stages).toEqual(['validation', 'create-upload-tasks', 'upload-files', 'insert-parts', 'finalize']);
         expect(calls.tasks.map((task) => task.stageId)).toEqual(['stage-5', 'stage-4', 'stage-2', 'stage-1']);
 
         const modelId = calls.job?.data.modelId;
@@ -95,7 +95,7 @@ describe('record', function () {
 
         expect(validateShapefiles).toEqual({ modelId, metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' });
         expect(planUpload).toEqual({ sourceDir: 'paris/data', s3KeyPrefix: modelId });
-        expect(insertParts).toEqual({ modelId, metadataShapefilePath: 'paris/shape/ShapeMetadata.shp', productVersion: 1 });
+        expect(insertParts).toEqual({ modelId, metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' });
         expect(insertRecord).toMatchObject({ modelId, tilesetFilename: 'tileset.json', region: ['France'] });
         expect(planUploadTaskSchema.safeParse(planUpload).success).toBe(true);
         expect(insertRecordTaskSchema.safeParse(insertRecord).error).toBeUndefined();
