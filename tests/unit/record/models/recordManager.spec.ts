@@ -29,7 +29,15 @@ describe('RecordManager', function () {
     metadata: {},
     relativePaths: { modelPath: 'paris/data/tileset.json', metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' },
   };
-  const extracted = { productId: 'p-1', productName: 'paris', srsId: '4326', countries: ['France', 'Germany'], partId: 3 };
+  const extracted = {
+    productId: 'p-1',
+    productName: 'paris',
+    srsId: '4326',
+    countries: ['France', 'Germany'],
+    partId: 3,
+    imagingTimeBeginUTC: new Date('2025-07-06T00:00:00.000Z'),
+    imagingTimeEndUTC: new Date('2025-07-08T00:00:00.000Z'),
+  };
   const jobResponse = { jobId: 'job-1', status: 'PENDING' };
   const footprint = { type: 'Polygon', coordinates: [[[2.33, 48.85]]] };
   const modelPolygon = { type: 'Polygon', coordinates: [[[2.34, 48.86]]] };
@@ -82,6 +90,8 @@ describe('RecordManager', function () {
           productType: '3DPhotoRealistic',
           classification: '4',
           keywords: 'paris',
+          imagingTimeBeginUTC: '2025-07-06T00:00:00.000Z',
+          imagingTimeEndUTC: '2025-07-08T00:00:00.000Z',
         }) as unknown,
         footprint,
         region: ['France', 'Germany'],
