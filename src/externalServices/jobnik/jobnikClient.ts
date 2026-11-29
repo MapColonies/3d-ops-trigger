@@ -7,7 +7,6 @@ import { JobnikSDK, type Job } from '@map-colonies/jobnik-sdk';
 import {
   AppError,
   JOB_TYPES,
-  PRODUCT_VERSION,
   STAGE_TYPES,
   STORAGE_PROVIDERS,
   type JobData3D,
@@ -119,17 +118,17 @@ export class JobnikClient {
     const tilesetFilename = is3tz ? TILESET_FILENAME : basename(input.modelPath);
 
     const plan: (StagePlan | false)[] = [
-      { type: STAGE_TYPES.validateShapefiles, task: { modelId: input.modelId, metadataShapefilePath: input.metadataShapefilePath } },
+      { type: STAGE_TYPES.validation, task: { modelId: input.modelId, metadataShapefilePath: input.metadataShapefilePath } },
       is3tz && { type: STAGE_TYPES.extract3tz, task: { archivePath: input.modelPath, tempDir } },
-      { type: STAGE_TYPES.planUpload, task: { sourceDir, s3KeyPrefix: input.modelId } },
+      { type: STAGE_TYPES.createUploadTasks, task: { sourceDir, s3KeyPrefix: input.modelId } },
       { type: STAGE_TYPES.uploadFiles },
-      is3tz && { type: STAGE_TYPES.deleteTempFiles, task: { storageProvider: STORAGE_PROVIDERS.FS, paths: [tempDir] } },
+      is3tz && { type: STAGE_TYPES.deleteExtracted3tz, task: { storageProvider: STORAGE_PROVIDERS.FS, paths: [tempDir] } },
       {
         type: STAGE_TYPES.insertParts,
-        task: { modelId: input.modelId, metadataShapefilePath: input.metadataShapefilePath, productVersion: PRODUCT_VERSION },
+        task: { modelId: input.modelId, metadataShapefilePath: input.metadataShapefilePath },
       },
       {
-        type: STAGE_TYPES.insertRecord,
+        type: STAGE_TYPES.finalize,
         task: { modelId: input.modelId, tilesetFilename, metadata: input.metadata, footprint: input.footprint, region: input.region },
       },
     ];
