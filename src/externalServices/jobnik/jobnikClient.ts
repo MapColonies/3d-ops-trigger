@@ -19,7 +19,14 @@ import type { ConfigType } from '@common/config';
 import { ARCHIVE_EXTENSION, TILESET_FILENAME } from '../../extractor/constants';
 import type { JobResponse } from '../../record/models/recordManager';
 import type { IngestionJobInput, ProductKey, StagePlan } from './interfaces';
-import { ERROR_JOBNIK_CREATE_JOB, ERROR_JOBNIK_IN_FLIGHT_QUERY, IN_FLIGHT_JOB_STATUSES, JOBS_PAGE_SIZE, TASK_MAX_ATTEMPTS } from './constants';
+import {
+  ERROR_JOBNIK_CREATE_JOB,
+  ERROR_JOBNIK_IN_FLIGHT_QUERY,
+  IN_FLIGHT_JOB_STATUSES,
+  JOBS_PAGE_SIZE,
+  DEFAULT_TASK_MAX_ATTEMPTS,
+  TASK_MAX_ATTEMPTS,
+} from './constants';
 
 @singleton()
 export class JobnikClient {
@@ -93,7 +100,9 @@ export class JobnikClient {
 
       for (const { stage, id } of created.reverse()) {
         if (stage.task !== undefined) {
-          await producer.createTasks(id, stage.type, [{ data: stage.task, userMetadata: {}, maxAttempts: TASK_MAX_ATTEMPTS }]);
+          await producer.createTasks(id, stage.type, [
+            { data: stage.task, userMetadata: {}, maxAttempts: TASK_MAX_ATTEMPTS[stage.type] ?? DEFAULT_TASK_MAX_ATTEMPTS },
+          ]);
         }
       }
     } catch (err) {
