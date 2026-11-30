@@ -18,7 +18,7 @@ import type { z } from 'zod';
 import type { ConfigType } from '@src/common/config';
 import type { IngestionJobInput } from '@src/externalServices/jobnik/interfaces';
 import { JobnikClient } from '@src/externalServices/jobnik/jobnikClient';
-import { ERROR_JOBNIK_CREATE_JOB, ERROR_JOBNIK_IN_FLIGHT_QUERY, TASK_MAX_ATTEMPTS } from '@src/externalServices/jobnik/constants';
+import { ERROR_JOBNIK_CREATE_JOB, ERROR_JOBNIK_IN_FLIGHT_QUERY, DEFAULT_TASK_MAX_ATTEMPTS } from '@src/externalServices/jobnik/constants';
 
 const sdkMock = vi.hoisted(() => ({
   createJob: vi.fn(),
@@ -97,7 +97,8 @@ const taskCalls = (): { stageId: string; type: string; data: unknown }[] =>
     data: (call[2] as { data: unknown }[])[0]?.data,
   }));
 const taskOf = (type: string): unknown => taskCalls().find((call) => call.type === type)?.data;
-const taskMaxAttempts = (): unknown[] => sdkMock.createTasks.mock.calls.map((call) => (call[2] as { maxAttempts?: number }[])[0]?.maxAttempts);
+const taskMaxAttempts = (): Record<string, unknown> =>
+  Object.fromEntries(sdkMock.createTasks.mock.calls.map((call) => [call[1] as string, (call[2] as { maxAttempts?: number }[])[0]?.maxAttempts]));
 
 describe('JobnikClient', function () {
   const create = async (): Promise<JobnikClient> => new JobnikClient(config, await jsLogger({ enabled: false }), new Registry());
@@ -126,13 +127,19 @@ describe('JobnikClient', function () {
       ]);
     });
 
-    it('should create every task with the max attempts so Jobnik retries it', async function () {
+    it('should create the validation task with one attempt and every other task with the default attempts', async function () {
       const client = await create();
 
       await client.createIngestionJob(input('paris/data/model.3tz'));
 
-      expect(taskMaxAttempts()).toHaveLength(6);
-      expect(new Set(taskMaxAttempts())).toEqual(new Set([TASK_MAX_ATTEMPTS]));
+      expect(taskMaxAttempts()).toEqual({
+        [STAGE_TYPES.validation]: 1,
+        [STAGE_TYPES.extract3tz]: DEFAULT_TASK_MAX_ATTEMPTS,
+        [STAGE_TYPES.createUploadTasks]: DEFAULT_TASK_MAX_ATTEMPTS,
+        [STAGE_TYPES.deleteExtracted3tz]: DEFAULT_TASK_MAX_ATTEMPTS,
+        [STAGE_TYPES.insertParts]: DEFAULT_TASK_MAX_ATTEMPTS,
+        [STAGE_TYPES.finalize]: DEFAULT_TASK_MAX_ATTEMPTS,
+      });
     });
 
     it('should create the job with the model and product identity', async function () {
