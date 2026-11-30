@@ -17,7 +17,8 @@ import {
 import type { z } from 'zod';
 import type { ConfigType } from '@src/common/config';
 import type { IngestionJobInput } from '@src/externalServices/jobnik/interfaces';
-import { ERROR_JOBNIK_CREATE_JOB, ERROR_JOBNIK_IN_FLIGHT_QUERY, JobnikClient } from '@src/externalServices/jobnik/jobnikClient';
+import { JobnikClient } from '@src/externalServices/jobnik/jobnikClient';
+import { ERROR_JOBNIK_CREATE_JOB, ERROR_JOBNIK_IN_FLIGHT_QUERY, TASK_MAX_ATTEMPTS } from '@src/externalServices/jobnik/constants';
 
 const sdkMock = vi.hoisted(() => ({
   createJob: vi.fn(),
@@ -125,13 +126,13 @@ describe('JobnikClient', function () {
       ]);
     });
 
-    it('should create every task with three attempts so Jobnik retries it', async function () {
+    it('should create every task with the max attempts so Jobnik retries it', async function () {
       const client = await create();
 
       await client.createIngestionJob(input('paris/data/model.3tz'));
 
       expect(taskMaxAttempts()).toHaveLength(6);
-      expect(new Set(taskMaxAttempts())).toEqual(new Set([3]));
+      expect(new Set(taskMaxAttempts())).toEqual(new Set([TASK_MAX_ATTEMPTS]));
     });
 
     it('should create the job with the model and product identity', async function () {
