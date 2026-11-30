@@ -96,6 +96,7 @@ const taskCalls = (): { stageId: string; type: string; data: unknown }[] =>
     data: (call[2] as { data: unknown }[])[0]?.data,
   }));
 const taskOf = (type: string): unknown => taskCalls().find((call) => call.type === type)?.data;
+const taskMaxAttempts = (): unknown[] => sdkMock.createTasks.mock.calls.map((call) => (call[2] as { maxAttempts?: number }[])[0]?.maxAttempts);
 
 describe('JobnikClient', function () {
   const create = async (): Promise<JobnikClient> => new JobnikClient(config, await jsLogger({ enabled: false }), new Registry());
@@ -122,6 +123,15 @@ describe('JobnikClient', function () {
         STAGE_TYPES.insertParts,
         STAGE_TYPES.finalize,
       ]);
+    });
+
+    it('should create every task with three attempts so Jobnik retries it', async function () {
+      const client = await create();
+
+      await client.createIngestionJob(input('paris/data/model.3tz'));
+
+      expect(taskMaxAttempts()).toHaveLength(6);
+      expect(new Set(taskMaxAttempts())).toEqual(new Set([3]));
     });
 
     it('should create the job with the model and product identity', async function () {

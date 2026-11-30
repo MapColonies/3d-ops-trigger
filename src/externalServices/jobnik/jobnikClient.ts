@@ -22,6 +22,7 @@ import type { IngestionJobInput, ProductKey, StagePlan } from './interfaces';
 
 const IN_FLIGHT_JOB_STATUSES: readonly Job['status'][] = ['CREATED', 'PENDING', 'IN_PROGRESS', 'PAUSED'];
 const JOBS_PAGE_SIZE = 100;
+const TASK_MAX_ATTEMPTS = 3;
 
 export const ERROR_JOBNIK_CREATE_JOB = 'failed creating the ingestion job in Jobnik';
 export const ERROR_JOBNIK_IN_FLIGHT_QUERY = 'failed querying Jobnik for in-flight jobs';
@@ -98,7 +99,7 @@ export class JobnikClient {
 
       for (const { stage, id } of created.reverse()) {
         if (stage.task !== undefined) {
-          await producer.createTasks(id, stage.type, [{ data: stage.task, userMetadata: {} }]);
+          await producer.createTasks(id, stage.type, [{ data: stage.task, userMetadata: {}, maxAttempts: TASK_MAX_ATTEMPTS }]);
         }
       }
     } catch (err) {
