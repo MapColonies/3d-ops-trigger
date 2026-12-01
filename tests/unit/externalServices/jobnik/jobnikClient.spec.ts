@@ -50,8 +50,6 @@ const recordId = '0b2f7f8e-4c8e-4f7c-9a52-6a1f3c2d9e10';
 
 const input = (modelPath: string): IngestionJobInput => ({
   recordId,
-  productId: 'P_1',
-  productName: 'paris',
   modelPath,
   metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
   metadata: {
@@ -61,7 +59,7 @@ const input = (modelPath: string): IngestionJobInput => ({
     classification: 'abc123',
     srsId: '4326',
     srsName: 'WGS84GEO',
-    producerName: 'IDFMU',
+    producerName: 'ACME',
     productionSystem: 'sys',
     productionSystemVersion: '1',
     productionDate: '2025-07-10T00:00:00.000Z',
@@ -72,19 +70,19 @@ const input = (modelPath: string): IngestionJobInput => ({
     maxAbsoluteAccuracyCEP90: 2.5,
     maxAbsoluteAccuracyLEP90: 3,
     sensors: ['UAV'],
-  },
-  footprint: {
-    type: 'Polygon',
-    coordinates: [
-      [
-        [2.33, 48.85],
-        [2.35, 48.85],
-        [2.35, 48.87],
-        [2.33, 48.85],
+    footprint: {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [2.33, 48.85],
+          [2.35, 48.85],
+          [2.35, 48.87],
+          [2.33, 48.85],
+        ],
       ],
-    ],
+    },
+    region: ['France'],
   },
-  region: ['France'],
 });
 
 const config = { get: vi.fn().mockReturnValue('http://jobnik') } as unknown as ConfigType;

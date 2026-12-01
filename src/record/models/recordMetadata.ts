@@ -1,7 +1,8 @@
-import type { RecordMetadata, ShapeMetadataRow } from '@map-colonies/3d-shared';
+import type { JobRecordMetadata, ShapeMetadataRow } from '@map-colonies/3d-shared';
+import type { Footprint } from '../../validator/interfaces';
 import type { IngestionPayload } from './recordManager';
 
-export const toRecordMetadata = (row: ShapeMetadataRow, payload: IngestionPayload): RecordMetadata => ({
+export const toJobRecordMetadata = (row: ShapeMetadataRow, payload: IngestionPayload, footprint: Footprint): JobRecordMetadata => ({
   productId: row.productId,
   productName: row.productName,
   productType: payload.productType,
@@ -26,6 +27,6 @@ export const toRecordMetadata = (row: ShapeMetadataRow, payload: IngestionPayloa
   maxRelativeAccuracyLEP90: row.maxRelativeAccuracyLEP90,
   maxRelativeAccuracySEP90: row.maxRelativeAccuracySEP90,
   sensors: row.sensors,
+  footprint,
+  region: [...new Set([...payload.region, ...row.countries])],
 });
-
-export const toRegion = (row: ShapeMetadataRow, payload: IngestionPayload): string[] => [...new Set([...payload.region, ...row.countries])];

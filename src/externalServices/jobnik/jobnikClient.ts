@@ -85,7 +85,7 @@ export class JobnikClient {
     try {
       job = await producer.createJob({
         name: JOB_TYPES.ingestion,
-        data: { recordId: input.recordId, productId: input.productId, productName: input.productName },
+        data: { recordId: input.recordId, productId: input.metadata.productId, productName: input.metadata.productName },
         userMetadata: {},
       });
     } catch (err) {
@@ -130,11 +130,11 @@ export class JobnikClient {
       is3tz && { type: STAGE_TYPES.deleteExtracted3tz, task: { storageProvider: STORAGE_PROVIDERS.FS, paths: [tempDir] } },
       {
         type: STAGE_TYPES.insertParts,
-        task: { productId: input.productId, productVersion: INITIAL_PRODUCT_VERSION, metadataShapefilePath: input.metadataShapefilePath },
+        task: { productId: input.metadata.productId, productVersion: INITIAL_PRODUCT_VERSION, metadataShapefilePath: input.metadataShapefilePath },
       },
       {
         type: STAGE_TYPES.finalize,
-        task: { recordId: input.recordId, tilesetFilename, metadata: input.metadata, footprint: input.footprint, region: input.region },
+        task: { recordId: input.recordId, tilesetFilename, metadata: input.metadata },
       },
     ];
     return plan.filter((stage): stage is StagePlan => stage !== false);

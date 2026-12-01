@@ -80,8 +80,6 @@ describe('RecordManager', function () {
       expect(validator.validateModelFormatEnabled).toHaveBeenCalledWith(payload.modelPath);
       expect(jobnikClient.createIngestionJob).toHaveBeenCalledWith({
         recordId: expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown,
-        productId: 'p-1',
-        productName: 'paris',
         modelPath: 'paris/data/tileset.json',
         metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
         metadata: expect.objectContaining({
@@ -92,9 +90,9 @@ describe('RecordManager', function () {
           keywords: 'paris',
           imagingTimeBeginUTC: '2025-07-06T00:00:00.000Z',
           imagingTimeEndUTC: '2025-07-08T00:00:00.000Z',
+          footprint,
+          region: ['France', 'Germany'],
         }) as unknown,
-        footprint,
-        region: ['France', 'Germany'],
       });
       expect(filesValidator.validateIngestionFiles).toHaveBeenCalledWith(payload);
       expect(productReader.read).toHaveBeenCalledWith(files.product.shp);
