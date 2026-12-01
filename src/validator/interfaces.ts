@@ -1,4 +1,4 @@
-import type { InsertRecordTask, ShapeMetadataRow } from '@map-colonies/3d-shared';
+import type { JobRecordMetadata, ShapeMetadataRow } from '@map-colonies/3d-shared';
 
 export interface ShapefileFiles {
   shp: string;
@@ -28,4 +28,4 @@ export interface IssueDetails {
   path: string;
 }
 
-export type Footprint = InsertRecordTask['footprint'];
+export type Footprint = JobRecordMetadata['footprint'];

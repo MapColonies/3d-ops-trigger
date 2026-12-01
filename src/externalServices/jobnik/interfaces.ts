@@ -1,14 +1,10 @@
-import type { InsertRecordTask, RecordMetadata, Stages3D, StageType3D } from '@map-colonies/3d-shared';
+import type { JobRecordMetadata, Stages3D, StageType3D } from '@map-colonies/3d-shared';
 
 export interface IngestionJobInput {
   recordId: string;
-  productId: string;
-  productName: string;
   modelPath: string;
   metadataShapefilePath: string;
-  metadata: RecordMetadata;
-  footprint: InsertRecordTask['footprint'];
-  region: string[];
+  metadata: JobRecordMetadata;
 }
 
 export type StagePlan = {

@@ -11,7 +11,7 @@ import { MetadataExtractor } from '../../extractor/metadataExtractor';
 import { ProductReader } from '../../extractor/productReader';
 import { TilesetReader } from '../../extractor/tilesetReader';
 import { JobnikClient } from '../../externalServices/jobnik/jobnikClient';
-import { toRecordMetadata, toRegion } from './recordMetadata';
+import { toJobRecordMetadata } from './recordMetadata';
 
 export type IngestionPayload = components['schemas']['ingestionPayload'];
 export type UpdatePayload = components['schemas']['updatePayload'];
@@ -57,13 +57,9 @@ export class RecordManager {
 
     return this.jobnikClient.createIngestionJob({
       recordId: randomUUID(),
-      productId: metadata.productId,
-      productName: metadata.productName,
       modelPath: files.relativePaths.modelPath,
       metadataShapefilePath: files.relativePaths.metadataShapefilePath,
-      metadata: toRecordMetadata(metadata, payload),
-      footprint,
-      region: toRegion(metadata, payload),
+      metadata: toJobRecordMetadata(metadata, payload, footprint),
     });
   }
 
