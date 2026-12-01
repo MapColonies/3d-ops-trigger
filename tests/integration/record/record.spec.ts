@@ -90,13 +90,17 @@ describe('record', function () {
         expect(calls.stages).toEqual(['validation', 'create-upload-tasks', 'upload-files', 'insert-parts', 'finalize']);
         expect(calls.tasks.map((task) => task.stageId)).toEqual(['stage-5', 'stage-4', 'stage-2', 'stage-1']);
 
-        const modelId = calls.job?.data.modelId;
+        const recordId = calls.job?.data.recordId;
         const [insertRecord, insertParts, planUpload, validateShapefiles] = calls.tasks.map((task) => task.data);
 
-        expect(validateShapefiles).toEqual({ modelId, metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' });
-        expect(planUpload).toEqual({ sourceDir: 'paris/data', s3KeyPrefix: modelId });
-        expect(insertParts).toEqual({ modelId, metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' });
-        expect(insertRecord).toMatchObject({ modelId, tilesetFilename: 'tileset.json', region: ['France'] });
+        expect(validateShapefiles).toEqual({ recordId, metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' });
+        expect(planUpload).toEqual({ sourceDir: 'paris/data', s3KeyPrefix: recordId });
+        expect(insertParts).toEqual({
+          productId: calls.job?.data.productId,
+          productVersion: 1,
+          metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
+        });
+        expect(insertRecord).toMatchObject({ recordId, tilesetFilename: 'tileset.json', region: ['France'] });
         expect(planUploadTaskSchema.safeParse(planUpload).success).toBe(true);
         expect(insertRecordTaskSchema.safeParse(insertRecord).error).toBeUndefined();
       });

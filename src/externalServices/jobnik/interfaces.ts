@@ -1,7 +1,7 @@
 import type { InsertRecordTask, RecordMetadata, Stages3D, StageType3D } from '@map-colonies/3d-shared';
 
 export interface IngestionJobInput {
-  modelId: string;
+  recordId: string;
   productId: string;
   productName: string;
   modelPath: string;

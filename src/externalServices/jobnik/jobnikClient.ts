@@ -22,6 +22,7 @@ import type { IngestionJobInput, ProductKey, StagePlan } from './interfaces';
 import {
   ERROR_JOBNIK_CREATE_JOB,
   ERROR_JOBNIK_IN_FLIGHT_QUERY,
+  INITIAL_PRODUCT_VERSION,
   IN_FLIGHT_JOB_STATUSES,
   JOBS_PAGE_SIZE,
   DEFAULT_TASK_MAX_ATTEMPTS,
@@ -84,11 +85,11 @@ export class JobnikClient {
     try {
       job = await producer.createJob({
         name: JOB_TYPES.ingestion,
-        data: { modelId: input.modelId, productId: input.productId, productName: input.productName },
+        data: { recordId: input.recordId, productId: input.productId, productName: input.productName },
         userMetadata: {},
       });
     } catch (err) {
-      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, modelId: input.modelId, err });
+      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, recordId: input.recordId, err });
       throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, ERROR_JOBNIK_CREATE_JOB, false);
     }
 
@@ -106,34 +107,34 @@ export class JobnikClient {
         }
       }
     } catch (err) {
-      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, jobId: job.id, modelId: input.modelId, err });
+      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, jobId: job.id, recordId: input.recordId, err });
       await this.abortJob(job.id);
       throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, ERROR_JOBNIK_CREATE_JOB, false);
     }
 
-    this.logger.info({ msg: 'ingestion job created', logContext, jobId: job.id, modelId: input.modelId, stages: plan.map((stage) => stage.type) });
+    this.logger.info({ msg: 'ingestion job created', logContext, jobId: job.id, recordId: input.recordId, stages: plan.map((stage) => stage.type) });
     return { jobId: job.id, status: job.status };
   }
 
   private planIngestionStages(input: IngestionJobInput): StagePlan[] {
     const is3tz = extname(input.modelPath).toLowerCase() === ARCHIVE_EXTENSION;
-    const tempDir = input.modelId;
+    const tempDir = input.recordId;
     const sourceDir = is3tz ? tempDir : posix.dirname(input.modelPath);
     const tilesetFilename = is3tz ? TILESET_FILENAME : basename(input.modelPath);
 
     const plan: (StagePlan | false)[] = [
-      { type: STAGE_TYPES.validation, task: { modelId: input.modelId, metadataShapefilePath: input.metadataShapefilePath } },
+      { type: STAGE_TYPES.validation, task: { recordId: input.recordId, metadataShapefilePath: input.metadataShapefilePath } },
       is3tz && { type: STAGE_TYPES.extract3tz, task: { archivePath: input.modelPath, tempDir } },
-      { type: STAGE_TYPES.createUploadTasks, task: { sourceDir, s3KeyPrefix: input.modelId } },
+      { type: STAGE_TYPES.createUploadTasks, task: { sourceDir, s3KeyPrefix: input.recordId } },
       { type: STAGE_TYPES.uploadFiles },
       is3tz && { type: STAGE_TYPES.deleteExtracted3tz, task: { storageProvider: STORAGE_PROVIDERS.FS, paths: [tempDir] } },
       {
         type: STAGE_TYPES.insertParts,
-        task: { modelId: input.modelId, metadataShapefilePath: input.metadataShapefilePath },
+        task: { productId: input.productId, productVersion: INITIAL_PRODUCT_VERSION, metadataShapefilePath: input.metadataShapefilePath },
       },
       {
         type: STAGE_TYPES.finalize,
-        task: { modelId: input.modelId, tilesetFilename, metadata: input.metadata, footprint: input.footprint, region: input.region },
+        task: { recordId: input.recordId, tilesetFilename, metadata: input.metadata, footprint: input.footprint, region: input.region },
       },
     ];
     return plan.filter((stage): stage is StagePlan => stage !== false);

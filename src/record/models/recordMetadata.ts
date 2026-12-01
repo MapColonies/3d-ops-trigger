@@ -7,6 +7,7 @@ export const toRecordMetadata = (row: ShapeMetadataRow, payload: IngestionPayloa
   productType: payload.productType,
   productSubType: payload.productSubType,
   description: payload.description,
+  keywords: payload.keywords,
   classification: payload.classification,
   srsId: row.srsId,
   srsName: row.srsName,

@@ -56,7 +56,7 @@ export class RecordManager {
     await this.validator.validateIngestion(payload, metadata);
 
     return this.jobnikClient.createIngestionJob({
-      modelId: randomUUID(),
+      recordId: randomUUID(),
       productId: metadata.productId,
       productName: metadata.productName,
       modelPath: files.relativePaths.modelPath,

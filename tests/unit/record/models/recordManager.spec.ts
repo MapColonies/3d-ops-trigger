@@ -80,7 +80,7 @@ describe('RecordManager', function () {
       expect(result).toEqual(jobResponse);
       expect(validator.validateModelFormatEnabled).toHaveBeenCalledWith(payload.modelPath);
       expect(jobnikClient.createIngestionJob).toHaveBeenCalledWith({
-        modelId: expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown,
+        recordId: expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown,
         productId: 'p-1',
         productName: 'paris',
         modelPath: 'paris/data/tileset.json',
@@ -90,6 +90,7 @@ describe('RecordManager', function () {
           srsId: '4326',
           productType: '3DPhotoRealistic',
           classification: '4',
+          keywords: 'paris',
           imagingTimeBeginUTC: '2025-07-06T00:00:00.000Z',
           imagingTimeEndUTC: '2025-07-08T00:00:00.000Z',
         }) as unknown,

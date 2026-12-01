@@ -46,10 +46,10 @@ const TASK_SCHEMAS: Partial<Record<string, z.ZodTypeAny>> = {
   [STAGE_TYPES.finalize]: insertRecordTaskSchema,
 };
 
-const modelId = '0b2f7f8e-4c8e-4f7c-9a52-6a1f3c2d9e10';
+const recordId = '0b2f7f8e-4c8e-4f7c-9a52-6a1f3c2d9e10';
 
 const input = (modelPath: string): IngestionJobInput => ({
-  modelId,
+  recordId,
   productId: 'P_1',
   productName: 'paris',
   modelPath,
@@ -150,7 +150,7 @@ describe('JobnikClient', function () {
       const job = sdkMock.createJob.mock.calls[0]?.[0] as { name: string; data: unknown };
 
       expect(job.name).toBe('3D-Ingestion');
-      expect(jobDataSchema.parse(job.data)).toEqual({ modelId, productId: 'P_1', productName: 'paris' });
+      expect(jobDataSchema.parse(job.data)).toEqual({ recordId, productId: 'P_1', productName: 'paris' });
     });
 
     it('should create every stage before any task, and the tasks from the last stage to the first', async function () {
@@ -204,18 +204,30 @@ describe('JobnikClient', function () {
 
       await client.createIngestionJob(input('paris/data/nested/root.json'));
 
-      expect(taskOf(STAGE_TYPES.createUploadTasks)).toEqual({ sourceDir: 'paris/data/nested', s3KeyPrefix: modelId });
-      expect(taskOf(STAGE_TYPES.finalize)).toMatchObject({ modelId, tilesetFilename: 'root.json' });
+      expect(taskOf(STAGE_TYPES.createUploadTasks)).toEqual({ sourceDir: 'paris/data/nested', s3KeyPrefix: recordId });
+      expect(taskOf(STAGE_TYPES.finalize)).toMatchObject({ recordId, tilesetFilename: 'root.json' });
     });
 
-    it('should extract a 3tz into a temp folder named by the model id, upload it and delete it', async function () {
+    it('should key insert-parts by the productId and the first product version', async function () {
+      const client = await create();
+
+      await client.createIngestionJob(input('paris/data/tileset.json'));
+
+      expect(taskOf(STAGE_TYPES.insertParts)).toEqual({
+        productId: 'P_1',
+        productVersion: 1,
+        metadataShapefilePath: input('paris/data/tileset.json').metadataShapefilePath,
+      });
+    });
+
+    it('should extract a 3tz into a temp folder named by the record id, upload it and delete it', async function () {
       const client = await create();
 
       await client.createIngestionJob(input('paris/data/model.3tz'));
 
-      expect(taskOf(STAGE_TYPES.extract3tz)).toEqual({ archivePath: 'paris/data/model.3tz', tempDir: modelId });
-      expect(taskOf(STAGE_TYPES.createUploadTasks)).toEqual({ sourceDir: modelId, s3KeyPrefix: modelId });
-      expect(taskOf(STAGE_TYPES.deleteExtracted3tz)).toEqual({ storageProvider: 'FS', paths: [modelId] });
+      expect(taskOf(STAGE_TYPES.extract3tz)).toEqual({ archivePath: 'paris/data/model.3tz', tempDir: recordId });
+      expect(taskOf(STAGE_TYPES.createUploadTasks)).toEqual({ sourceDir: recordId, s3KeyPrefix: recordId });
+      expect(taskOf(STAGE_TYPES.deleteExtracted3tz)).toEqual({ storageProvider: 'FS', paths: [recordId] });
       expect(taskOf(STAGE_TYPES.finalize)).toMatchObject({ tilesetFilename: 'tileset.json' });
     });
 
