@@ -90,7 +90,6 @@ describe('RecordManager', function () {
           srsId: '4326',
           productType: '3DPhotoRealistic',
           classification: '4',
-          keywords: 'paris',
           imagingTimeBeginUTC: '2025-07-06T00:00:00.000Z',
           imagingTimeEndUTC: '2025-07-08T00:00:00.000Z',
         }) as unknown,
