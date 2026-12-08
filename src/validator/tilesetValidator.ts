@@ -6,8 +6,16 @@ import { ValidationIssueSeverity, ValidationOptions, Validators, type Validation
 import { AppError, type LogContext } from '@map-colonies/3d-shared';
 import { SERVICES } from '@common/constants';
 import { TilesetReader } from '../extractor/tilesetReader';
-import { ASSET_VERSION_UNSUPPORTED, ERROR_TILESET_ASSET_VERSION, ERROR_TILESET_VALIDATION_FAILED, MIN_ASSET_MAJOR_VERSION } from './constants';
+import {
+  ASSET_VERSION_UNSUPPORTED,
+  ERROR_TILESET_ASSET_VERSION,
+  ERROR_TILESET_MISSING,
+  ERROR_TILESET_VALIDATION_FAILED,
+  MIN_ASSET_MAJOR_VERSION,
+} from './constants';
 import type { IssueDetails } from './interfaces';
+
+const ASSET_VERSION_PATH = '/asset/version';
 
 @injectable()
 export class TilesetValidator {
@@ -26,48 +34,78 @@ export class TilesetValidator {
 
   public async validate(modelPath: string): Promise<void> {
     const logContext = { ...this.logContext, function: this.validate.name };
-    const fileName = basename(modelPath);
     this.logger.info({ msg: 'validating tileset with 3d-tiles-validator', logContext, modelPath });
 
     let issues: readonly ValidationIssue[];
     try {
       ({ issues } = await Validators.validateTilesetFile(modelPath, this.validationOptions));
     } catch (err) {
-      const message = `${ERROR_TILESET_VALIDATION_FAILED} for ${fileName}: an unexpected error occurred while running the validator`;
+      if (this.isMissingFile(err)) {
+        const message = `${ERROR_TILESET_VALIDATION_FAILED} for ${basename(modelPath)}: ${ERROR_TILESET_MISSING}`;
+        this.logger.error({ msg: message, logContext, modelPath, err });
+        throw new AppError('badRequest', StatusCodes.BAD_REQUEST, message, true);
+      }
+      const message = `${ERROR_TILESET_VALIDATION_FAILED} for ${basename(modelPath)}: an unexpected error occurred while running the validator`;
       this.logger.error({ msg: message, logContext, modelPath, err });
       throw new AppError('tileset-validator', StatusCodes.INTERNAL_SERVER_ERROR, message, true);
     }
 
     const specErrors = this.toDetails(issues, ValidationIssueSeverity.ERROR, modelPath);
-    const errors = [...(await this.checkAssetVersion(modelPath, specErrors)), ...specErrors];
     const warnings = this.toDetails(issues, ValidationIssueSeverity.WARNING, modelPath);
     if (warnings.length > 0) {
       this.logger.warn({ msg: 'tileset validation warnings', logContext, modelPath, warnings });
     }
-    if (errors.length > 0) {
-      const message = `${ERROR_TILESET_VALIDATION_FAILED} for ${fileName}: ${this.summarize(errors).join('; ')}`;
-      this.logger.error({ msg: message, logContext, modelPath, errorsCount: errors.length, errors });
-      throw new AppError('badRequest', StatusCodes.BAD_REQUEST, message, true);
+    if (specErrors.length > 0) {
+      this.reject(logContext, modelPath, [...(await this.legacyVersionIssues(modelPath, specErrors)), ...specErrors]);
     }
 
     this.logger.info({ msg: 'tileset validated successfully', logContext, modelPath });
   }
 
-  private async checkAssetVersion(modelPath: string, specErrors: IssueDetails[]): Promise<IssueDetails[]> {
+  public validateAssetVersion(tileset: unknown, modelPath: string): void {
+    const logContext = { ...this.logContext, function: this.validateAssetVersion.name };
+    const version = this.versionOf(tileset);
+    if (!this.isSupportedVersion(version)) {
+      this.reject(logContext, modelPath, [this.toVersionIssue(version)]);
+    }
+  }
+
+  private async legacyVersionIssues(modelPath: string, specErrors: IssueDetails[]): Promise<IssueDetails[]> {
     if (specErrors.some(({ path }) => path === '')) {
       return [];
     }
-    const tileset = (await this.tilesetReader.readTileset(modelPath)) as { asset?: { version?: unknown } } | null;
-    const version = tileset?.asset?.version;
-    if (typeof version !== 'string' || this.isSupportedVersion(version)) {
-      return [];
-    }
-    return [{ type: ASSET_VERSION_UNSUPPORTED, message: `${ERROR_TILESET_ASSET_VERSION}, received "${version}"`, path: '/asset/version' }];
+    const version = this.versionOf(await this.tilesetReader.readTileset(modelPath));
+    return typeof version !== 'string' || this.isSupportedVersion(version) ? [] : [this.toVersionIssue(version)];
   }
 
-  private isSupportedVersion(version: string): boolean {
+  private isMissingFile(err: unknown): boolean {
+    return typeof err === 'object' && err !== null && 'code' in err && err.code === 'ENOENT';
+  }
+
+  private versionOf(tileset: unknown): unknown {
+    return (tileset as { asset?: { version?: unknown } } | null)?.asset?.version;
+  }
+
+  private isSupportedVersion(version: unknown): boolean {
+    if (typeof version !== 'string') {
+      return false;
+    }
     const match = /^(\d+)(\.\d+)+$/.exec(version);
     return match !== null && Number(match[1]) >= MIN_ASSET_MAJOR_VERSION;
+  }
+
+  private toVersionIssue(version: unknown): IssueDetails {
+    return {
+      type: ASSET_VERSION_UNSUPPORTED,
+      message: `${ERROR_TILESET_ASSET_VERSION}, received ${version === undefined ? 'nothing' : JSON.stringify(version)}`,
+      path: ASSET_VERSION_PATH,
+    };
+  }
+
+  private reject(logContext: LogContext, modelPath: string, errors: IssueDetails[]): never {
+    const message = `${ERROR_TILESET_VALIDATION_FAILED} for ${basename(modelPath)}: ${this.summarize(errors).join('; ')}`;
+    this.logger.error({ msg: message, logContext, modelPath, errorsCount: errors.length, errors });
+    throw new AppError('badRequest', StatusCodes.BAD_REQUEST, message, true);
   }
 
   private toDetails(issues: readonly ValidationIssue[], severity: ValidationIssueSeverity, modelPath: string): IssueDetails[] {
@@ -85,7 +123,12 @@ export class TilesetValidator {
     const paths = new Map<string, string[]>();
     for (const { type, message, path } of errors) {
       const problem = `${type}: ${message}`;
-      paths.set(problem, [...(paths.get(problem) ?? []), path]);
+      const problemPaths = paths.get(problem);
+      if (problemPaths === undefined) {
+        paths.set(problem, [path]);
+      } else {
+        problemPaths.push(path);
+      }
     }
 
     return [...paths].map(([problem, problemPaths]) => {

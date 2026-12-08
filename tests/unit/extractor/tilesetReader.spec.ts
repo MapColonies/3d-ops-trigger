@@ -1,6 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Polygon } from 'geojson';
 import { jsLogger } from '@map-colonies/js-logger';
 import { StatusCodes } from 'http-status-codes';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -39,6 +40,8 @@ describe('TilesetReader', function () {
     return path;
   };
 
+  const polygonOf = async (path: string): Promise<Polygon> => reader.calculateModelPolygon(await reader.readTileset(path), path);
+
   beforeEach(async function () {
     reader = new TilesetReader(await jsLogger({ enabled: false }));
     folder = await mkdtemp(join(tmpdir(), 'ops-trigger-tileset-'));
@@ -49,7 +52,7 @@ describe('TilesetReader', function () {
   });
 
   it.each(['tileset.json', 'model.3tz'])('should read the model polygon of the fixture %s', async function (fileName) {
-    const polygon = await reader.readModelPolygon(join(FIXTURE_DATA, fileName));
+    const polygon = await polygonOf(join(FIXTURE_DATA, fileName));
 
     const positions = polygon.coordinates.flat();
     const longitudes = positions.map(([longitude]) => longitude as number);
@@ -62,26 +65,26 @@ describe('TilesetReader', function () {
   it('should read the tileset.json at the root of a .3tz', async function () {
     const path = await writeArchive([['other.json', 'not json'], tile, ['tileset.json', validTileset]]);
 
-    await expect(reader.readModelPolygon(path)).resolves.toMatchObject({ type: 'Polygon' });
+    await expect(polygonOf(path)).resolves.toMatchObject({ type: 'Polygon' });
   });
 
   it('should read the model polygon of a sphere bounding volume', async function () {
     const path = await write('tileset.json', tilesetWith({ sphere: [4201000, 171000, 4780000, 100] }));
 
-    await expect(reader.readModelPolygon(path)).resolves.toMatchObject({ type: 'Polygon' });
+    await expect(polygonOf(path)).resolves.toMatchObject({ type: 'Polygon' });
   });
 
   it('should read a tileset regardless of its asset.version, which is checked by the validator', async function () {
     const path = await write('tileset.json', tilesetWithAsset({ version: '0.0' }));
 
-    await expect(reader.readModelPolygon(path)).resolves.toMatchObject({ type: 'Polygon' });
+    await expect(polygonOf(path)).resolves.toMatchObject({ type: 'Polygon' });
   });
 
   it.each([
     ['tileset.json', async (): Promise<string> => write('tileset.json', 'not json')],
     ['.3tz', async (): Promise<string> => writeArchive([['tileset.json', 'not json'], tile])],
   ])('should reject with 400 a %s that is not valid json', async function (_case, path) {
-    const promise = reader.readModelPolygon(await path());
+    const promise = polygonOf(await path());
 
     await expect(promise).rejects.toThrow(AppError);
     await expect(promise).rejects.toMatchObject({ status: StatusCodes.BAD_REQUEST });
@@ -93,11 +96,11 @@ describe('TilesetReader', function () {
     ['an unknown', { other: [1] }, ERROR_BAD_FORMAT_TILESET],
     ['a broken region', { region: 'not an array' }, `${ERROR_TILESET_INVALID}: could not calculate the model polygon from root.boundingVolume`],
   ])('should reject %s bounding volume', async function (_case, boundingVolume, message) {
-    await expect(reader.readModelPolygon(await write('tileset.json', tilesetWith(boundingVolume)))).rejects.toThrow(message);
+    await expect(polygonOf(await write('tileset.json', tilesetWith(boundingVolume)))).rejects.toThrow(message);
   });
 
   it('should reject a missing tileset file', async function () {
-    await expect(reader.readModelPolygon(join(folder, 'tileset.json'))).rejects.toThrow('tileset.json: tileset is unreadable');
+    await expect(polygonOf(join(folder, 'tileset.json'))).rejects.toThrow('tileset.json: tileset is unreadable');
   });
 
   it.each([
@@ -105,7 +108,7 @@ describe('TilesetReader', function () {
     ['has another json instead of tileset.json at its root', [['other.json', validTileset], tile]],
     ['has the tileset.json only in a sub folder', [['data/tileset.json', validTileset], tile]],
   ] as [string, [string, string][]][])('should reject a .3tz that %s', async function (_case, entries) {
-    const promise = reader.readModelPolygon(await writeArchive(entries));
+    const promise = polygonOf(await writeArchive(entries));
 
     await expect(promise).rejects.toThrow(AppError);
     await expect(promise).rejects.toThrow(ERROR_TILESET_NOT_IN_ARCHIVE);
@@ -115,20 +118,20 @@ describe('TilesetReader', function () {
     ['is not a zip archive', Buffer.from('definitely not a zip')],
     ['is empty', Buffer.alloc(0)],
   ])('should reject a .3tz file that %s', async function (_case, content) {
-    const promise = reader.readModelPolygon(await write('model.3tz', content));
+    const promise = polygonOf(await write('model.3tz', content));
 
     await expect(promise).rejects.toThrow(AppError);
     await expect(promise).rejects.toThrow(`${ERROR_3TZ_INVALID_PREFIX}: `);
   });
 
   it('should reject a missing .3tz file', async function () {
-    await expect(reader.readModelPolygon(join(folder, 'model.3tz'))).rejects.toThrow(ERROR_3TZ_INVALID);
+    await expect(polygonOf(join(folder, 'model.3tz'))).rejects.toThrow(ERROR_3TZ_INVALID);
   });
 
   it.each([['has a box bounding volume', tilesetWith({ box: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1] }), ERROR_BOX_TILESET]])(
     'should reject a .3tz whose tileset %s',
     async function (_case, content, message) {
-      await expect(reader.readModelPolygon(await writeArchive([['tileset.json', content]]))).rejects.toThrow(message);
+      await expect(polygonOf(await writeArchive([['tileset.json', content]]))).rejects.toThrow(message);
     }
   );
 });

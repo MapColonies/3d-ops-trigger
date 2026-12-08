@@ -14,21 +14,22 @@ describe('RecordManager', function () {
   let filesValidator: { validateIngestionFiles: ReturnType<typeof vi.fn> };
   let metadataExtractor: { extract: ReturnType<typeof vi.fn> };
   let productReader: { read: ReturnType<typeof vi.fn> };
-  let tilesetReader: { readModelPolygon: ReturnType<typeof vi.fn> };
-  let tilesetValidator: { validate: ReturnType<typeof vi.fn> };
+  let tilesetReader: { readTileset: ReturnType<typeof vi.fn>; calculateModelPolygon: ReturnType<typeof vi.fn> };
+  let tilesetValidator: { validate: ReturnType<typeof vi.fn>; validateAssetVersion: ReturnType<typeof vi.fn> };
 
   const files = { modelPath: '/models/paris/data/tileset.json', product: { shp: '/models/paris/shape/Product.shp' }, metadata: {} };
   const extracted = { productId: 'p-1', srsId: '4326' };
   const footprint = { type: 'Polygon', coordinates: [[[2.33, 48.85]]] };
   const modelPolygon = { type: 'Polygon', coordinates: [[[2.34, 48.86]]] };
+  const tileset = { asset: { version: '1.0' } };
 
   beforeEach(async function () {
     validator = { validateIngestion: vi.fn().mockResolvedValue(undefined), validateFootprint: vi.fn() };
     filesValidator = { validateIngestionFiles: vi.fn().mockResolvedValue(files) };
     metadataExtractor = { extract: vi.fn().mockResolvedValue(extracted) };
     productReader = { read: vi.fn().mockResolvedValue(footprint) };
-    tilesetReader = { readModelPolygon: vi.fn().mockResolvedValue(modelPolygon) };
-    tilesetValidator = { validate: vi.fn().mockResolvedValue(undefined) };
+    tilesetReader = { readTileset: vi.fn().mockResolvedValue(tileset), calculateModelPolygon: vi.fn().mockReturnValue(modelPolygon) };
+    tilesetValidator = { validate: vi.fn().mockResolvedValue(undefined), validateAssetVersion: vi.fn() };
     manager = new RecordManager(
       await jsLogger({ enabled: false }),
       validator as unknown as ValidationManager,
@@ -59,7 +60,9 @@ describe('RecordManager', function () {
       expect(productReader.read).toHaveBeenCalledWith(files.product.shp);
       expect(metadataExtractor.extract).toHaveBeenCalledWith(files);
       expect(tilesetValidator.validate).toHaveBeenCalledWith(files.modelPath);
-      expect(tilesetReader.readModelPolygon).toHaveBeenCalledWith(files.modelPath);
+      expect(tilesetReader.readTileset).toHaveBeenCalledExactlyOnceWith(files.modelPath);
+      expect(tilesetValidator.validateAssetVersion).toHaveBeenCalledWith(tileset, files.modelPath);
+      expect(tilesetReader.calculateModelPolygon).toHaveBeenCalledWith(tileset, files.modelPath);
       expect(validator.validateFootprint).toHaveBeenCalledWith(footprint, modelPolygon);
       expect(validator.validateIngestion).toHaveBeenCalledWith(payload, extracted);
     });
@@ -97,7 +100,9 @@ describe('RecordManager', function () {
     });
 
     it('should reject when the tileset is invalid before reading the shapefiles', async function () {
-      tilesetReader.readModelPolygon.mockRejectedValue(new Error('invalid tileset'));
+      tilesetReader.calculateModelPolygon.mockImplementation(() => {
+        throw new Error('invalid tileset');
+      });
 
       await expect(
         manager.createIngestion({
@@ -148,7 +153,7 @@ describe('RecordManager', function () {
       ).rejects.toThrow('missing files');
       expect(productReader.read).not.toHaveBeenCalled();
       expect(tilesetValidator.validate).not.toHaveBeenCalled();
-      expect(tilesetReader.readModelPolygon).not.toHaveBeenCalled();
+      expect(tilesetReader.readTileset).not.toHaveBeenCalled();
       expect(metadataExtractor.extract).not.toHaveBeenCalled();
     });
 
@@ -166,7 +171,27 @@ describe('RecordManager', function () {
         })
       ).rejects.toThrow('tileset validation failed');
       expect(productReader.read).not.toHaveBeenCalled();
-      expect(tilesetReader.readModelPolygon).not.toHaveBeenCalled();
+      expect(tilesetReader.readTileset).not.toHaveBeenCalled();
+      expect(metadataExtractor.extract).not.toHaveBeenCalled();
+    });
+
+    it('should not calculate the model polygon or read the shapefiles when the asset.version is not supported', async function () {
+      tilesetValidator.validateAssetVersion.mockImplementation(() => {
+        throw new Error('asset.version not supported');
+      });
+
+      await expect(
+        manager.createIngestion({
+          modelPath: 'paris/data/tileset.json',
+          productShapefilePath: 'paris/shape/Product.shp',
+          metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
+          productType: '3DPhotoRealistic',
+          classification: '4',
+          region: ['France'],
+        })
+      ).rejects.toThrow('asset.version not supported');
+      expect(tilesetReader.calculateModelPolygon).not.toHaveBeenCalled();
+      expect(productReader.read).not.toHaveBeenCalled();
       expect(metadataExtractor.extract).not.toHaveBeenCalled();
     });
   });

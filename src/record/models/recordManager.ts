@@ -40,8 +40,10 @@ export class RecordManager {
     this.logger.info({ msg: 'creating ingestion job', logContext, modelPath: payload.modelPath });
     const files = await this.filesValidator.validateIngestionFiles(payload);
     await this.tilesetValidator.validate(files.modelPath);
+    const tileset = await this.tilesetReader.readTileset(files.modelPath);
+    this.tilesetValidator.validateAssetVersion(tileset, files.modelPath);
 
-    const modelPolygon = await this.tilesetReader.readModelPolygon(files.modelPath);
+    const modelPolygon = this.tilesetReader.calculateModelPolygon(tileset, files.modelPath);
 
     const [footprint, metadata] = await Promise.all([this.productReader.read(files.product.shp), this.metadataExtractor.extract(files)]);
 

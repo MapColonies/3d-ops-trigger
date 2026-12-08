@@ -34,7 +34,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/error'
         500:
-          description: An external service (lookup-tables / catalog) failed
+          description: An external service (lookup-tables / catalog) or the tileset validator failed
           content:
             application/json:
               schema:
