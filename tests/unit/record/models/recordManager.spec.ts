@@ -43,7 +43,11 @@ describe('RecordManager', function () {
   const tileset = { asset: { version: '1.0' } };
 
   beforeEach(async function () {
-    validator = { validateIngestion: vi.fn().mockResolvedValue(undefined), validateFootprint: vi.fn(), validateModelFormatEnabled: vi.fn() };
+    validator = {
+      validateIngestion: vi.fn(async (request: unknown) => Promise.resolve(request)),
+      validateFootprint: vi.fn(),
+      validateModelFormatEnabled: vi.fn(),
+    };
     jobnikClient = { createIngestionJob: vi.fn().mockResolvedValue(jobResponse) };
     filesValidator = { validateIngestionFiles: vi.fn().mockResolvedValue(files) };
     metadataExtractor = { extract: vi.fn().mockResolvedValue(extracted) };
@@ -110,7 +114,29 @@ describe('RecordManager', function () {
       expect(tilesetValidator.validateAssetVersion).toHaveBeenCalledWith(tileset, files.modelPath);
       expect(tilesetReader.calculateModelPolygon).toHaveBeenCalledWith(tileset, files.modelPath);
       expect(validator.validateFootprint).toHaveBeenCalledWith(footprint, modelPolygon);
-      expect(validator.validateIngestion).toHaveBeenCalledWith(payload, { productId: extracted.productId, productName: payload.productName });
+      expect(validator.validateIngestion).toHaveBeenCalledWith(payload, extracted.productId);
+    });
+
+    it('should build the job record from the request as the validator returns it', async function () {
+      const payload: IngestionPayload = {
+        modelPath: 'paris/data/tileset.json',
+        productShapefilePath: 'paris/shape/Product.shp',
+        metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
+        productType: '3DPhotoRealistic',
+        classification: '4',
+        productName: '  paris   center ',
+        srsId: '4326',
+        srsName: 'WGS84GEO',
+        producerName: 'ACME',
+        region: ['France'],
+      };
+      validator.validateIngestion.mockResolvedValue({ ...payload, productName: 'paris center' });
+
+      await manager.createIngestion(payload);
+
+      expect(jobnikClient.createIngestionJob).toHaveBeenCalledWith(
+        expect.objectContaining({ metadata: expect.objectContaining({ productName: 'paris center' }) as unknown })
+      );
     });
 
     it('should reject when the product shapefile is invalid', async function () {

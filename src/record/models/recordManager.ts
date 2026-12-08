@@ -53,13 +53,13 @@ export class RecordManager {
     const [footprint, metadata] = await Promise.all([this.productReader.read(files.product.shp), this.metadataExtractor.extract(files)]);
 
     this.validator.validateFootprint(footprint, modelPolygon);
-    await this.validator.validateIngestion(payload, { productId: metadata.productId, productName: payload.productName });
+    const request = await this.validator.validateIngestion(payload, metadata.productId);
 
     return this.jobnikClient.createIngestionJob({
       recordId: randomUUID(),
       modelPath: files.relativePaths.modelPath,
       metadataShapefilePath: files.relativePaths.metadataShapefilePath,
-      metadata: toJobRecordMetadata(metadata, payload, { footprint, tilesVersion }),
+      metadata: toJobRecordMetadata(metadata, request, { footprint, tilesVersion }),
     });
   }
 

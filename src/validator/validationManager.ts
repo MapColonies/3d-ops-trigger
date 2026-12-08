@@ -2,7 +2,7 @@ import { extname } from 'node:path';
 import type { Logger } from '@map-colonies/js-logger';
 import { StatusCodes } from 'http-status-codes';
 import { inject, injectable } from 'tsyringe';
-import { ingestion3DPayloadSchema, AppError, type LogContext } from '@map-colonies/3d-shared';
+import { ingestion3DPayloadSchema, AppError, type Ingestion3DPayload, type LogContext } from '@map-colonies/3d-shared';
 import type { ZodError } from 'zod';
 import { area, feature, featureCollection, intersect, union } from '@turf/turf';
 import type { MultiPolygon, Polygon } from 'geojson';
@@ -43,7 +43,7 @@ export class ValidationManager {
     };
   }
 
-  public async validateIngestion(payload: Record<string, unknown>, product: ProductIdentity): Promise<void> {
+  public async validateIngestion(payload: Record<string, unknown>, productId: string): Promise<Ingestion3DPayload> {
     const logContext = { ...this.logContext, function: this.validateIngestion.name };
     this.logger.info({ msg: 'ingestion validation start', logContext });
 
@@ -54,6 +54,7 @@ export class ValidationManager {
       throw new AppError('badRequest', StatusCodes.BAD_REQUEST, message, true);
     }
 
+    const product: ProductIdentity = { productId, productName: parsed.data.productName };
     const results = await Promise.allSettled([
       this.validateClassification(parsed.data.classification),
       this.validateRegion(parsed.data.region),
@@ -65,6 +66,7 @@ export class ValidationManager {
     if (failure) {
       throw failure.reason as Error;
     }
+    return parsed.data;
   }
 
   public validateModelFormatEnabled(modelPath: string): void {
