@@ -158,7 +158,7 @@ export interface operations {
           'application/json': components['schemas']['error'];
         };
       };
-      /** @description An external service (lookup-tables / catalog) failed */
+      /** @description An external service (lookup-tables / catalog) or the tileset validator failed */
       500: {
         headers: {
           [name: string]: unknown;

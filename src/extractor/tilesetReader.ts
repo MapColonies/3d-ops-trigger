@@ -34,14 +34,12 @@ export class TilesetReader {
     };
   }
 
-  public async readModelPolygon(modelPath: string): Promise<Polygon> {
-    const logContext = { ...this.logContext, function: this.readModelPolygon.name };
-    this.logger.info({ msg: 'reading model polygon from tileset', logContext, modelPath });
-
-    const tileset = (await this.readTileset(modelPath)) as TileSetJson;
+  public calculateModelPolygon(tileset: unknown, modelPath: string): Polygon {
+    const logContext = { ...this.logContext, function: this.calculateModelPolygon.name };
+    this.logger.info({ msg: 'calculating model polygon from tileset', logContext, modelPath });
 
     try {
-      const modelPolygon = calculatePolygonFromTileset(tileset);
+      const modelPolygon = calculatePolygonFromTileset(tileset as TileSetJson);
       this.logger.info({ msg: 'model polygon extracted successfully', logContext, modelPath });
       return modelPolygon;
     } catch (err) {
