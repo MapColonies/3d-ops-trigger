@@ -56,7 +56,7 @@ const input = (modelPath: string): IngestionJobInput => ({
     productId: 'P_1',
     productName: 'paris',
     productType: '3DPhotoRealistic',
-    classification: 'abc123',
+    classification: '4',
     srsId: '4326',
     srsName: 'WGS84GEO',
     producerName: 'ACME',

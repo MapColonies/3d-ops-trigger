@@ -1,4 +1,4 @@
-import type { JobRecordMetadata, ShapeMetadataRow } from '@map-colonies/3d-shared';
+import type { JobRecordMetadata } from '@map-colonies/3d-shared';
 
 export interface ShapefileFiles {
   shp: string;
@@ -20,7 +20,7 @@ export interface IngestionFiles {
   relativePaths: RelativePaths;
 }
 
-export type ProductIdentity = Pick<ShapeMetadataRow, 'productId' | 'productName'>;
+export type ProductIdentity = Pick<JobRecordMetadata, 'productId' | 'productName'>;
 
 export interface IssueDetails {
   type: string;

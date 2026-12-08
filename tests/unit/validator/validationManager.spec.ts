@@ -2,8 +2,8 @@ import { jsLogger } from '@map-colonies/js-logger';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { StatusCodes } from 'http-status-codes';
 import { AppError } from '@map-colonies/3d-shared';
-import type { IFindRecordsPayload } from '@map-colonies/3d-shared';
 import { bboxPolygon } from '@turf/turf';
+import type { FindRecordsPayload } from '@src/externalServices/catalog/interfaces';
 import {
   ValidationManager,
   ERROR_3TZ_DISABLED,
@@ -19,7 +19,7 @@ import { ERROR_FOOTPRINT_COVERAGE_FAILED, ERROR_FOOTPRINT_FAR_FROM_MODEL } from 
 import { buildValidPayload, buildProductIdentity } from '@tests/helpers/metadata';
 
 const lookupStub = {
-  getClassifications: vi.fn().mockResolvedValue(['abc123']),
+  getClassifications: vi.fn().mockResolvedValue(['4']),
   getCountries: vi.fn().mockResolvedValue(['France', 'USA']),
 } as unknown as LookupTablesClient;
 
@@ -34,7 +34,7 @@ const modelPolygon = bboxPolygon([2.33, 48.85, 2.35, 48.87]).geometry;
 describe('ValidationManager', function () {
   let validator: ValidationManager;
   let catalogStub: CatalogClient;
-  let findRecords: ReturnType<typeof vi.fn<(payload: IFindRecordsPayload) => Promise<unknown[]>>>;
+  let findRecords: ReturnType<typeof vi.fn<(payload: FindRecordsPayload) => Promise<unknown[]>>>;
   let hasInFlightIngestionJob: ReturnType<typeof vi.fn>;
 
   const create = async (isExtractionEnabled = false): Promise<ValidationManager> =>
@@ -43,7 +43,7 @@ describe('ValidationManager', function () {
     } as unknown as JobnikClient);
 
   beforeEach(async function () {
-    findRecords = vi.fn<(payload: IFindRecordsPayload) => Promise<unknown[]>>().mockResolvedValue([]);
+    findRecords = vi.fn<(payload: FindRecordsPayload) => Promise<unknown[]>>().mockResolvedValue([]);
     hasInFlightIngestionJob = vi.fn().mockResolvedValue(false);
     catalogStub = { findRecords } as unknown as CatalogClient;
     validator = await create();

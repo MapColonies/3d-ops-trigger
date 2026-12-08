@@ -157,9 +157,13 @@ components:
         - modelPath
         - productShapefilePath
         - metadataShapefilePath
+        - productName
         - productType
         - classification
         - region
+        - srsId
+        - srsName
+        - producerName
       properties:
         modelPath:
           type: string
@@ -176,6 +180,12 @@ components:
           minLength: 1
           description: Full share path (must start with the configured base path) to the parts metadata shapefile (shape/ShapeMetadata.shp). .shx, .dbf, .prj (WGS84) and .cpg (UTF-8) must sit next to it
           example: '\\domtest\models\paris\shape\ShapeMetadata.shp'
+        productName:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: Name of the product, unique in the catalog
+          example: paris
         productType:
           type: string
           enum:
@@ -199,9 +209,26 @@ components:
             minLength: 1
         classification:
           type: string
-          pattern: '^[a-zA-Z0-9]+$'
+          pattern: '^[0-9]$|^[1-9][0-9]$|^(100)$'
+          description: Classification, a number between 0 and 100 that is one of the lookup-tables classification values
+          example: '4'
         keywords:
           type: string
+        srsId:
+          type: string
+          minLength: 1
+          description: EPSG code of the reference system
+          example: '4326'
+        srsName:
+          type: string
+          minLength: 1
+          description: Name of the reference system
+          example: WGS84GEO
+        producerName:
+          type: string
+          minLength: 1
+          description: Name of the producer (product owner)
+          example: ACME
       additionalProperties: false
     updatePayload:
       type: object

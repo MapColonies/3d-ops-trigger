@@ -32,7 +32,11 @@ const validPayload: Ingestion3DPayload = {
   productShapefilePath: share('paris/shape/Product.shp'),
   metadataShapefilePath: share('paris/shape/ShapeMetadata.shp'),
   productType: '3DPhotoRealistic',
-  classification: 'abc123',
+  classification: '4',
+  productName: 'paris',
+  srsId: '4326',
+  srsName: 'WGS84GEO',
+  producerName: 'ACME',
   region: ['France'],
 };
 

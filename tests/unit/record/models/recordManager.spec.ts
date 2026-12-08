@@ -32,11 +32,10 @@ describe('RecordManager', function () {
   const extracted = {
     productId: 'p-1',
     productName: 'paris',
-    srsId: '4326',
     countries: ['France', 'Germany'],
     partId: 3,
-    imagingTimeBeginUTC: new Date('2025-07-06T00:00:00.000Z'),
-    imagingTimeEndUTC: new Date('2025-07-08T00:00:00.000Z'),
+    imagingTimeBeginUTC: '2025-07-06T00:00:00.000Z',
+    imagingTimeEndUTC: '2025-07-08T00:00:00.000Z',
   };
   const jobResponse = { jobId: 'job-1', status: 'PENDING' };
   const footprint = { type: 'Polygon', coordinates: [[[2.33, 48.85]]] };
@@ -71,6 +70,10 @@ describe('RecordManager', function () {
         metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
         productType: '3DPhotoRealistic',
         classification: '4',
+        productName: 'paris',
+        srsId: '4326',
+        srsName: 'WGS84GEO',
+        producerName: 'ACME',
         region: ['France'],
         keywords: 'paris',
       };
@@ -85,9 +88,12 @@ describe('RecordManager', function () {
         metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
         metadata: expect.objectContaining({
           productId: 'p-1',
-          srsId: '4326',
           productType: '3DPhotoRealistic',
           classification: '4',
+          productName: 'paris',
+          srsId: '4326',
+          srsName: 'WGS84GEO',
+          producerName: 'ACME',
           keywords: 'paris',
           imagingTimeBeginUTC: '2025-07-06T00:00:00.000Z',
           imagingTimeEndUTC: '2025-07-08T00:00:00.000Z',
@@ -103,7 +109,7 @@ describe('RecordManager', function () {
       expect(tilesetValidator.validateAssetVersion).toHaveBeenCalledWith(tileset, files.modelPath);
       expect(tilesetReader.calculateModelPolygon).toHaveBeenCalledWith(tileset, files.modelPath);
       expect(validator.validateFootprint).toHaveBeenCalledWith(footprint, modelPolygon);
-      expect(validator.validateIngestion).toHaveBeenCalledWith(payload, extracted);
+      expect(validator.validateIngestion).toHaveBeenCalledWith(payload, { productId: extracted.productId, productName: payload.productName });
     });
 
     it('should reject when the product shapefile is invalid', async function () {
@@ -116,6 +122,10 @@ describe('RecordManager', function () {
           metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
           productType: '3DPhotoRealistic',
           classification: '4',
+          productName: 'paris',
+          srsId: '4326',
+          srsName: 'WGS84GEO',
+          producerName: 'ACME',
           region: ['France'],
         })
       ).rejects.toThrow('invalid product');
@@ -132,6 +142,10 @@ describe('RecordManager', function () {
           metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
           productType: '3DPhotoRealistic',
           classification: '4',
+          productName: 'paris',
+          srsId: '4326',
+          srsName: 'WGS84GEO',
+          producerName: 'ACME',
           region: ['France'],
         })
       ).rejects.toThrow('invalid metadata');
@@ -150,6 +164,10 @@ describe('RecordManager', function () {
           metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
           productType: '3DPhotoRealistic',
           classification: '4',
+          productName: 'paris',
+          srsId: '4326',
+          srsName: 'WGS84GEO',
+          producerName: 'ACME',
           region: ['France'],
         })
       ).rejects.toThrow('invalid tileset');
@@ -171,6 +189,10 @@ describe('RecordManager', function () {
           metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
           productType: '3DPhotoRealistic',
           classification: '4',
+          productName: 'paris',
+          srsId: '4326',
+          srsName: 'WGS84GEO',
+          producerName: 'ACME',
           region: ['France'],
         })
       ).rejects.toThrow('low coverage');
@@ -187,6 +209,10 @@ describe('RecordManager', function () {
           metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
           productType: '3DPhotoRealistic',
           classification: '4',
+          productName: 'paris',
+          srsId: '4326',
+          srsName: 'WGS84GEO',
+          producerName: 'ACME',
           region: ['France'],
         })
       ).rejects.toThrow('product id is not unique!');
@@ -205,6 +231,10 @@ describe('RecordManager', function () {
           metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
           productType: '3DPhotoRealistic',
           classification: '4',
+          productName: 'paris',
+          srsId: '4326',
+          srsName: 'WGS84GEO',
+          producerName: 'ACME',
           region: ['France'],
         })
       ).rejects.toThrow('.3tz models are not supported in this environment');
@@ -221,6 +251,10 @@ describe('RecordManager', function () {
           metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
           productType: '3DPhotoRealistic',
           classification: '4',
+          productName: 'paris',
+          srsId: '4326',
+          srsName: 'WGS84GEO',
+          producerName: 'ACME',
           region: ['France'],
         })
       ).rejects.toThrow('missing files');
@@ -240,6 +274,10 @@ describe('RecordManager', function () {
           metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
           productType: '3DPhotoRealistic',
           classification: '4',
+          productName: 'paris',
+          srsId: '4326',
+          srsName: 'WGS84GEO',
+          producerName: 'ACME',
           region: ['France'],
         })
       ).rejects.toThrow('tileset validation failed');

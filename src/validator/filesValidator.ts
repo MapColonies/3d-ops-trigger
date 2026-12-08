@@ -42,7 +42,9 @@ export class FilesValidator {
     };
   }
 
-  public async validateIngestionFiles(payload: Ingestion3DPayload): Promise<IngestionFiles> {
+  public async validateIngestionFiles(
+    payload: Pick<Ingestion3DPayload, 'modelPath' | 'productShapefilePath' | 'metadataShapefilePath'>
+  ): Promise<IngestionFiles> {
     const logContext = { ...this.logContext, function: this.validateIngestionFiles.name };
     this.logger.info({ msg: 'ingestion files validation start', logContext, modelPath: payload.modelPath });
 

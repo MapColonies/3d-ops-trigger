@@ -85,6 +85,11 @@ export type components = {
        * @example \\domtest\models\paris\shape\ShapeMetadata.shp
        */
       metadataShapefilePath: string;
+      /**
+       * @description Name of the product, unique in the catalog
+       * @example paris
+       */
+      productName: string;
       /** @enum {string} */
       productType:
         | '3DPhotoRealistic'
@@ -97,8 +102,27 @@ export type components = {
       productSubType?: string;
       description?: string;
       region: string[];
+      /**
+       * @description Classification, a number between 0 and 100 that is one of the lookup-tables classification values
+       * @example 4
+       */
       classification: string;
       keywords?: string;
+      /**
+       * @description EPSG code of the reference system
+       * @example 4326
+       */
+      srsId: string;
+      /**
+       * @description Name of the reference system
+       * @example WGS84GEO
+       */
+      srsName: string;
+      /**
+       * @description Name of the producer (product owner)
+       * @example ACME
+       */
+      producerName: string;
     };
     /** @description Partial metadata fields to update */
     updatePayload: {
