@@ -104,7 +104,7 @@ describe('record', function () {
           productVersion: 1,
           metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
         });
-        expect(insertRecord).toMatchObject({ recordId, tilesetFilename: 'tileset.json', metadata: { region: ['France'] } });
+        expect(insertRecord).toMatchObject({ recordId, tilesetFilename: 'tileset.json', metadata: { region: ['France'], tilesVersion: '1.0' } });
         expect(planUploadTaskSchema.safeParse(planUpload).success).toBe(true);
         expect(insertRecordTaskSchema.safeParse(insertRecord).error).toBeUndefined();
       });

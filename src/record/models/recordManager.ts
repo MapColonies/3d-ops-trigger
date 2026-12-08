@@ -46,7 +46,7 @@ export class RecordManager {
     const files = await this.filesValidator.validateIngestionFiles(payload);
     await this.tilesetValidator.validate(files.modelPath);
     const tileset = await this.tilesetReader.readTileset(files.modelPath);
-    this.tilesetValidator.validateAssetVersion(tileset, files.modelPath);
+    const tilesVersion = this.tilesetValidator.validateAssetVersion(tileset, files.modelPath);
 
     const modelPolygon = this.tilesetReader.calculateModelPolygon(tileset, files.modelPath);
 
@@ -59,7 +59,7 @@ export class RecordManager {
       recordId: randomUUID(),
       modelPath: files.relativePaths.modelPath,
       metadataShapefilePath: files.relativePaths.metadataShapefilePath,
-      metadata: toJobRecordMetadata(metadata, payload, footprint),
+      metadata: toJobRecordMetadata(metadata, payload, { footprint, tilesVersion }),
     });
   }
 

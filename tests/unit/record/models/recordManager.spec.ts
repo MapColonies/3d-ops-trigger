@@ -49,7 +49,7 @@ describe('RecordManager', function () {
     metadataExtractor = { extract: vi.fn().mockResolvedValue(extracted) };
     productReader = { read: vi.fn().mockResolvedValue(footprint) };
     tilesetReader = { readTileset: vi.fn().mockResolvedValue(tileset), calculateModelPolygon: vi.fn().mockReturnValue(modelPolygon) };
-    tilesetValidator = { validate: vi.fn().mockResolvedValue(undefined), validateAssetVersion: vi.fn() };
+    tilesetValidator = { validate: vi.fn().mockResolvedValue(undefined), validateAssetVersion: vi.fn().mockReturnValue('1.1') };
     manager = new RecordManager(
       await jsLogger({ enabled: false }),
       validator as unknown as ValidationManager,
@@ -98,6 +98,7 @@ describe('RecordManager', function () {
           imagingTimeBeginUTC: '2025-07-06T00:00:00.000Z',
           imagingTimeEndUTC: '2025-07-08T00:00:00.000Z',
           footprint,
+          tilesVersion: '1.1',
           region: ['France', 'Germany'],
         }) as unknown,
       });
@@ -298,6 +299,10 @@ describe('RecordManager', function () {
           metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
           productType: '3DPhotoRealistic',
           classification: '4',
+          productName: 'paris',
+          srsId: '4326',
+          srsName: 'WGS84GEO',
+          producerName: 'ACME',
           region: ['France'],
         })
       ).rejects.toThrow('asset.version not supported');

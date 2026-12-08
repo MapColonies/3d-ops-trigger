@@ -3,16 +3,10 @@ import type { Logger } from '@map-colonies/js-logger';
 import { StatusCodes } from 'http-status-codes';
 import { inject, injectable } from 'tsyringe';
 import { ValidationIssueSeverity, ValidationOptions, Validators, type ValidationIssue } from '3d-tiles-validator';
-import { AppError, type LogContext } from '@map-colonies/3d-shared';
+import { AppError, tilesVersionSchema, type LogContext } from '@map-colonies/3d-shared';
 import { SERVICES } from '@common/constants';
 import { TilesetReader } from '../extractor/tilesetReader';
-import {
-  ASSET_VERSION_UNSUPPORTED,
-  ERROR_TILESET_ASSET_VERSION,
-  ERROR_TILESET_MISSING,
-  ERROR_TILESET_VALIDATION_FAILED,
-  MIN_ASSET_MAJOR_VERSION,
-} from './constants';
+import { ASSET_VERSION_UNSUPPORTED, ERROR_TILESET_ASSET_VERSION, ERROR_TILESET_MISSING, ERROR_TILESET_VALIDATION_FAILED } from './constants';
 import type { IssueDetails } from './interfaces';
 
 const ASSET_VERSION_PATH = '/asset/version';
@@ -62,12 +56,14 @@ export class TilesetValidator {
     this.logger.info({ msg: 'tileset validated successfully', logContext, modelPath });
   }
 
-  public validateAssetVersion(tileset: unknown, modelPath: string): void {
+  public validateAssetVersion(tileset: unknown, modelPath: string): string {
     const logContext = { ...this.logContext, function: this.validateAssetVersion.name };
     const version = this.versionOf(tileset);
-    if (!this.isSupportedVersion(version)) {
+    const result = tilesVersionSchema.safeParse(version);
+    if (!result.success) {
       this.reject(logContext, modelPath, [this.toVersionIssue(version)]);
     }
+    return result.data;
   }
 
   private async legacyVersionIssues(modelPath: string, specErrors: IssueDetails[]): Promise<IssueDetails[]> {
@@ -87,11 +83,7 @@ export class TilesetValidator {
   }
 
   private isSupportedVersion(version: unknown): boolean {
-    if (typeof version !== 'string') {
-      return false;
-    }
-    const match = /^(\d+)(\.\d+)+$/.exec(version);
-    return match !== null && Number(match[1]) >= MIN_ASSET_MAJOR_VERSION;
+    return tilesVersionSchema.safeParse(version).success;
   }
 
   private toVersionIssue(version: unknown): IssueDetails {
