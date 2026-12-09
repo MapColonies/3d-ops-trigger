@@ -19,10 +19,6 @@ const ingestionPayload: IngestionPayload = {
   metadataShapefilePath: '\\\\domtest\\models\\paris\\shape\\ShapeMetadata.shp',
   productType: '3DPhotoRealistic',
   classification: '4',
-  productName: 'paris',
-  srsId: '4326',
-  srsName: 'WGS84GEO',
-  producerName: 'ACME',
   region: ['France'],
 };
 
@@ -111,27 +107,19 @@ describe('record', function () {
     });
 
     describe('Bad Path 😡', function () {
-      it.each([
-        'modelPath',
-        'productShapefilePath',
-        'metadataShapefilePath',
-        'productName',
-        'productType',
-        'classification',
-        'region',
-        'srsId',
-        'srsName',
-        'producerName',
-      ] as const)('should return 400 when the required field %s is missing', async function (field) {
-        const requestBody: Partial<IngestionPayload> = { ...ingestionPayload };
-        delete requestBody[field];
+      it.each(['modelPath', 'productShapefilePath', 'metadataShapefilePath', 'productType', 'classification', 'region'] as const)(
+        'should return 400 when the required field %s is missing',
+        async function (field) {
+          const requestBody: Partial<IngestionPayload> = { ...ingestionPayload };
+          delete requestBody[field];
 
-        const response = await requestSender.createRecord({ requestBody: requestBody as IngestionPayload });
+          const response = await requestSender.createRecord({ requestBody: requestBody as IngestionPayload });
 
-        expect(response).toSatisfyApiSpec();
-        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
-        expect(response.body).toHaveProperty('message', expect.stringContaining(field));
-      });
+          expect(response).toSatisfyApiSpec();
+          expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+          expect(response.body).toHaveProperty('message', expect.stringContaining(field));
+        }
+      );
 
       it.each([
         ["modelPath can't be empty", { modelPath: '' }, 'modelPath'],
@@ -144,8 +132,7 @@ describe('record', function () {
         ['invalid region value', { region: ['invalid-region'] }, 'region'],
         ['region values must be unique', { region: ['France', 'France'] }, 'region'],
         ['invalid productType value', { productType: 'NOT_A_3D_TYPE' }, 'productType'],
-        ['the product name is longer than 120 characters', { productName: 'a'.repeat(121) }, 'productName'],
-        ['srsId is not an EPSG code', { srsId: '99999' }, 'srsId'],
+        ['the request sends productName, which comes from Product.shp', { productName: 'paris' }, 'must NOT have additional properties'],
         ['invalid classification value', { classification: '4-a' }, 'classification'],
       ])('should return 400 when %s', async function (_case, override, field) {
         mockLookupTables();

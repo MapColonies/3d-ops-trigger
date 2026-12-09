@@ -52,7 +52,7 @@ describe('ValidationManager', function () {
   it('should throw 400 when an ingestion job for the product is already in progress', async function () {
     hasInFlightIngestionJob.mockResolvedValue(true);
 
-    await expect(validator.validateIngestion(buildValidPayload(), product.productId)).rejects.toThrow(ERROR_JOB_IN_FLIGHT);
+    await expect(validator.validateIngestion(buildValidPayload(), product)).rejects.toThrow(ERROR_JOB_IN_FLIGHT);
     expect(hasInFlightIngestionJob).toHaveBeenCalledWith(product);
   });
 
@@ -73,14 +73,14 @@ describe('ValidationManager', function () {
   });
 
   it('should pass fully valid form fields and a unique product', async function () {
-    await expect(validator.validateIngestion(buildValidPayload(), product.productId)).resolves.toMatchObject({ productName: 'paris', srsId: '4326' });
+    await expect(validator.validateIngestion(buildValidPayload(), product)).resolves.toMatchObject({ classification: '4', region: ['France'] });
   });
 
   it('should throw 400 when a required form field is missing', async function () {
     const metadata = buildValidPayload();
     delete metadata.classification;
 
-    await expect(validator.validateIngestion(metadata, product.productId)).rejects.toThrow(AppError);
+    await expect(validator.validateIngestion(metadata, product)).rejects.toThrow(AppError);
   });
 
   it('should throw 400 for an invalid productType', async function () {
@@ -88,7 +88,7 @@ describe('ValidationManager', function () {
 
     let thrown: unknown;
     try {
-      await validator.validateIngestion(metadata, product.productId);
+      await validator.validateIngestion(metadata, product);
     } catch (err) {
       thrown = err;
     }
@@ -100,19 +100,19 @@ describe('ValidationManager', function () {
   it('should throw 400 when the classification is not in the lookup table', async function () {
     const metadata = { ...buildValidPayload(), classification: 'not-a-real-classification' };
 
-    await expect(validator.validateIngestion(metadata, product.productId)).rejects.toThrow(AppError);
+    await expect(validator.validateIngestion(metadata, product)).rejects.toThrow(AppError);
   });
 
   it('should throw 400 listing the regions that are not in the countries lookup table', async function () {
     const metadata = { ...buildValidPayload(), region: ['France', 'Atlantis', 'Mordor'] };
 
-    await expect(validator.validateIngestion(metadata, product.productId)).rejects.toThrow('region contains invalid values: Atlantis,Mordor');
+    await expect(validator.validateIngestion(metadata, product)).rejects.toThrow('region contains invalid values: Atlantis,Mordor');
   });
 
   it('should throw 400 when the product id already exists in the catalog', async function () {
     findRecords.mockImplementation(async (payload) => Promise.resolve(payload.productId !== undefined ? [{ id: 'existing', productId: 'p-1' }] : []));
 
-    await expect(validator.validateIngestion(buildValidPayload(), product.productId)).rejects.toThrow(ERROR_METADATA_PRODUCT_ID_UNIQUE);
+    await expect(validator.validateIngestion(buildValidPayload(), product)).rejects.toThrow(ERROR_METADATA_PRODUCT_ID_UNIQUE);
   });
 
   it('should throw 400 when the product name already exists in the catalog', async function () {
@@ -120,19 +120,19 @@ describe('ValidationManager', function () {
       Promise.resolve(payload.productName !== undefined ? [{ id: 'existing', productName: 'paris' }] : [])
     );
 
-    await expect(validator.validateIngestion(buildValidPayload(), product.productId)).rejects.toThrow(ERROR_METADATA_PRODUCT_NAME_UNIQUE);
+    await expect(validator.validateIngestion(buildValidPayload(), product)).rejects.toThrow(ERROR_METADATA_PRODUCT_NAME_UNIQUE);
   });
 
-  it('should check the uniqueness of the product name after simplifying it, and return the simplified request', async function () {
-    const request = await validator.validateIngestion({ ...buildValidPayload(), productName: '  paris   center ' }, product.productId);
+  it('should check the product id and name of the Product shapefile and return the parsed request', async function () {
+    const request = await validator.validateIngestion({ ...buildValidPayload(), region: [' France '] }, product);
 
-    expect(request.productName).toBe('paris center');
-    expect(findRecords).toHaveBeenCalledWith({ productName: 'paris center' });
-    expect(hasInFlightIngestionJob).toHaveBeenCalledWith({ productId: product.productId, productName: 'paris center' });
+    expect(request.region).toEqual(['France']);
+    expect(findRecords).toHaveBeenCalledWith({ productName: product.productName });
+    expect(hasInFlightIngestionJob).toHaveBeenCalledWith(product);
   });
 
   it('should query the catalog by product id and by product name', async function () {
-    await validator.validateIngestion(buildValidPayload(), product.productId);
+    await validator.validateIngestion(buildValidPayload(), product);
 
     expect(findRecords).toHaveBeenCalledWith({ productId: 'p-1' });
     expect(findRecords).toHaveBeenCalledWith({ productName: 'paris' });

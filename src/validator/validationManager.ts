@@ -43,7 +43,7 @@ export class ValidationManager {
     };
   }
 
-  public async validateIngestion(payload: Record<string, unknown>, productId: string): Promise<Ingestion3DPayload> {
+  public async validateIngestion(payload: Record<string, unknown>, product: ProductIdentity): Promise<Ingestion3DPayload> {
     const logContext = { ...this.logContext, function: this.validateIngestion.name };
     this.logger.info({ msg: 'ingestion validation start', logContext });
 
@@ -54,7 +54,6 @@ export class ValidationManager {
       throw new AppError('badRequest', StatusCodes.BAD_REQUEST, message, true);
     }
 
-    const product: ProductIdentity = { productId, productName: parsed.data.productName };
     const results = await Promise.allSettled([
       this.validateClassification(parsed.data.classification),
       this.validateRegion(parsed.data.region),

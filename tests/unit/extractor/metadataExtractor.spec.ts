@@ -32,15 +32,13 @@ describe('MetadataExtractor', function () {
   });
 
   it('should extract the metadata from the first row of the fixture shapefile', async function () {
-    const metadata = await extractor.extract(filesOf(FIXTURE));
+    const metadata = await extractor.extract(filesOf(FIXTURE), 'PRS');
 
     expect(metadata).toEqual({
       productId: 'PRS',
       productName: 'paris',
       producerName: 'IGNFR',
-      productionSystem: 'sys',
-      productionSystemVersion: '1',
-      productionDate: '2025-07-10T00:00:00.000Z',
+      productionTimeUTC: '2025-07-10T00:00:00.000Z',
       imagingTimeBeginUTC: '2025-07-06T00:00:00.000Z',
       imagingTimeEndUTC: '2025-07-08T00:00:00.000Z',
       minResolutionMeter: 0.5,
@@ -70,7 +68,7 @@ describe('MetadataExtractor', function () {
     it('should throw a 400 AppError naming the unreadable file', async function () {
       await writeFile(join(folder, 'shape/ShapeMetadata.shp'), 'garbage');
 
-      const promise = extractor.extract(filesOf(folder));
+      const promise = extractor.extract(filesOf(folder), 'PRS');
 
       await expect(promise).rejects.toThrow(AppError);
       await expect(promise).rejects.toThrow('ShapeMetadata.shp: shapefile is corrupted or unreadable');
@@ -84,7 +82,7 @@ describe('MetadataExtractor', function () {
       createShapefile(empty, gdal.wkbPolygon, []);
       const files = filesOf(FIXTURE);
 
-      const promise = extractor.extract({ ...files, metadata: { ...files.metadata, shp: empty } });
+      const promise = extractor.extract({ ...files, metadata: { ...files.metadata, shp: empty } }, 'PRS');
 
       await expect(promise).rejects.toThrow(AppError);
       await expect(promise).rejects.toThrow(ERROR_METADATA_NO_FEATURES);
@@ -95,9 +93,16 @@ describe('MetadataExtractor', function () {
 
   it('should throw a 400 AppError when the first row misses the mandatory attributes', async function () {
     const files = filesOf(FIXTURE);
-    const promise = extractor.extract({ ...files, metadata: files.product });
+    const promise = extractor.extract({ ...files, metadata: files.product }, 'PRS');
 
     await expect(promise).rejects.toThrow(AppError);
-    await expect(promise).rejects.toThrow('ShapeMetadata: prodID is mandatory');
+    await expect(promise).rejects.toThrow('ShapeMetadata row 1: id is mandatory');
+  });
+
+  it('should throw a 400 AppError when the first row belongs to another product', async function () {
+    const promise = extractor.extract(filesOf(FIXTURE), 'OTHER');
+
+    await expect(promise).rejects.toThrow(AppError);
+    await expect(promise).rejects.toThrow('ShapeMetadata row 1: prodID must be OTHER, the prodID of the Product');
   });
 });

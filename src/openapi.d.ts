@@ -76,20 +76,15 @@ export type components = {
        */
       modelPath: string;
       /**
-       * @description Full share path (must start with the configured base path) to the footprint shapefile (shape/Product.shp). .shx, .dbf, .prj (WGS84) and .cpg (UTF-8) must sit next to it
+       * @description Full share path (must start with the configured base path) to the product shapefile (shape/Product.shp), a single polygon (the footprint) whose attributes hold the product (prodID, prodName - unique in the catalog, srsId, srsName, producer, prodSys, prodVer, prodDate) and the summary of its parts (dateStart, dateEnd, minResM, maxResM, the accuracies, sensors). .shx, .dbf, .prj (WGS84) and .cpg (UTF-8) must sit next to it
        * @example \\domtest\models\paris\shape\Product.shp
        */
       productShapefilePath: string;
       /**
-       * @description Full share path (must start with the configured base path) to the parts metadata shapefile (shape/ShapeMetadata.shp). .shx, .dbf, .prj (WGS84) and .cpg (UTF-8) must sit next to it
+       * @description Full share path (must start with the configured base path) to the parts metadata shapefile (shape/ShapeMetadata.shp), one row per part, whose prodID must be the prodID of Product.shp. .shx, .dbf, .prj (WGS84) and .cpg (UTF-8) must sit next to it
        * @example \\domtest\models\paris\shape\ShapeMetadata.shp
        */
       metadataShapefilePath: string;
-      /**
-       * @description Name of the product, unique in the catalog
-       * @example paris
-       */
-      productName: string;
       /** @enum {string} */
       productType:
         | '3DPhotoRealistic'
@@ -108,21 +103,6 @@ export type components = {
        */
       classification: string;
       keywords?: string;
-      /**
-       * @description EPSG code of the reference system
-       * @example 4326
-       */
-      srsId: string;
-      /**
-       * @description Name of the reference system
-       * @example WGS84GEO
-       */
-      srsName: string;
-      /**
-       * @description Name of the producer (product owner)
-       * @example ACME
-       */
-      producerName: string;
     };
     /** @description Partial metadata fields to update */
     updatePayload: {

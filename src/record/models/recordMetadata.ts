@@ -1,16 +1,15 @@
-import { partsSummaryFields, payloadFields, pickFields, shapeMetadataProductFields } from '@map-colonies/3d-shared';
-import type { Ingestion3DPayload, JobRecordMetadata, ShapeMetadataRow } from '@map-colonies/3d-shared';
+import { payloadFields, pickFields, productAttributeFields } from '@map-colonies/3d-shared';
+import type { Ingestion3DPayload, JobRecordMetadata, ProductShapefileRow } from '@map-colonies/3d-shared';
 import type { Footprint } from '../../validator/interfaces';
 
 export const toJobRecordMetadata = (
-  row: ShapeMetadataRow,
   payload: Ingestion3DPayload,
-  model: { footprint: Footprint; tilesVersion: string }
+  product: ProductShapefileRow,
+  model: { footprint: Footprint; tilesVersion: string; countries: string[] }
 ): JobRecordMetadata => ({
   ...pickFields(payload, payloadFields),
-  ...pickFields(row, shapeMetadataProductFields),
-  ...pickFields(row, partsSummaryFields),
+  ...pickFields(product, productAttributeFields),
   footprint: model.footprint,
   tilesVersion: model.tilesVersion,
-  region: [...new Set([...payload.region, ...row.countries])],
+  region: [...new Set([...payload.region, ...model.countries])],
 });
