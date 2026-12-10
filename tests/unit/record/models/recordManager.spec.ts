@@ -53,7 +53,7 @@ describe('RecordManager', function () {
     jobnikClient = { createIngestionJob: vi.fn().mockResolvedValue(jobResponse) };
     filesValidator = { validateIngestionFiles: vi.fn().mockResolvedValue(files) };
     metadataExtractor = { extract: vi.fn().mockResolvedValue(part) };
-    productReader = { read: vi.fn().mockResolvedValue({ footprint, product }) };
+    productReader = { read: vi.fn().mockResolvedValue({ ...product, footprint }) };
     tilesetReader = { readTileset: vi.fn().mockResolvedValue(tileset), calculateModelPolygon: vi.fn().mockReturnValue(modelPolygon) };
     tilesetValidator = { validate: vi.fn().mockResolvedValue(undefined), validateAssetVersion: vi.fn().mockReturnValue('1.1') };
     manager = new RecordManager(

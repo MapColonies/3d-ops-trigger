@@ -50,17 +50,17 @@ export class RecordManager {
 
     const modelPolygon = this.tilesetReader.calculateModelPolygon(tileset, files.modelPath);
 
-    const { footprint, product } = await this.productReader.read(files.product.shp);
+    const product = await this.productReader.read(files.product.shp);
     const part = await this.metadataExtractor.extract(files, product.productId);
 
-    this.validator.validateFootprint(footprint, modelPolygon);
+    this.validator.validateFootprint(product.footprint, modelPolygon);
     const request = await this.validator.validateIngestion(payload, { productId: product.productId, productName: product.productName });
 
     return this.jobnikClient.createIngestionJob({
       recordId: randomUUID(),
       modelPath: files.relativePaths.modelPath,
       metadataShapefilePath: files.relativePaths.metadataShapefilePath,
-      metadata: toJobRecordMetadata(request, product, { footprint, tilesVersion, countries: part.countries }),
+      metadata: toJobRecordMetadata(request, product, { tilesVersion, countries: part.countries }),
     });
   }
 

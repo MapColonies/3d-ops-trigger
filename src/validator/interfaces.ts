@@ -1,4 +1,4 @@
-import type { JobRecordMetadata, ProductShapefileRow } from '@map-colonies/3d-shared';
+import type { JobRecordMetadata } from '@map-colonies/3d-shared';
 
 export interface ShapefileFiles {
   shp: string;
@@ -29,8 +29,3 @@ export interface IssueDetails {
 }
 
 export type Footprint = JobRecordMetadata['footprint'];
-
-export interface ProductShapefile {
-  footprint: Footprint;
-  product: ProductShapefileRow;
-}

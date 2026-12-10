@@ -50,6 +50,7 @@ describe('MetadataExtractor', function () {
       sensors: ['OTHER'],
       partId: 1,
       countries: ['France'],
+      footprint: expect.objectContaining({ type: 'Polygon' }) as unknown,
     });
   });
 

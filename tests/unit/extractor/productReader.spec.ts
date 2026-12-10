@@ -32,7 +32,7 @@ describe('ProductReader', function () {
   });
 
   it('should return the footprint and the product attributes of a valid product shapefile', async function () {
-    const { footprint, product } = await reader.read(join(FIXTURE_SHAPE, 'Product.shp'));
+    const { footprint, ...product } = await reader.read(join(FIXTURE_SHAPE, 'Product.shp'));
 
     expect(footprint.type).toBe('Polygon');
     expect(product).toEqual({
@@ -99,9 +99,9 @@ describe('ProductReader', function () {
     const path = join(folder, 'Product.shp');
     createShapefile(path, gdal.wkbPolygon, [square(35, 32)], buildProductAttributes());
 
-    const { footprint, product } = await reader.read(path);
+    const product = await reader.read(path);
 
-    expect(footprint.type).toBe('Polygon');
+    expect(product.footprint.type).toBe('Polygon');
     expect(product.productId).toBe('PRS');
   });
 

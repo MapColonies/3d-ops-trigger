@@ -30,7 +30,7 @@ export class MetadataExtractor {
       throw new AppError('badRequest', StatusCodes.BAD_REQUEST, ERROR_METADATA_NO_ATTRIBUTES, true);
     }
 
-    const result = extractShapeMetadataRows([firstFeature.properties], productId);
+    const result = extractShapeMetadataRows([firstFeature], productId);
     if (!result.success) {
       this.logger.warn({ msg: 'shapefile metadata is invalid', logContext, errors: result.errors });
       throw new AppError('badRequest', StatusCodes.BAD_REQUEST, result.errors.join('; '), true);
