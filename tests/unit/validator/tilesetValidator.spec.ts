@@ -145,7 +145,11 @@ describe('TilesetValidator', function () {
 
   describe('validateAssetVersion', function () {
     it.each(['1.0', '1.1', '1.2', '1.0.0', '2.0', '10.3'])('should accept asset.version %s', function (version) {
-      expect(() => validator.validateAssetVersion({ asset: { version } }, 'tileset.json')).not.toThrow();
+      expect(validator.validateAssetVersion({ asset: { version } }, 'tileset.json')).toBe(version);
+    });
+
+    it('should return the asset.version trimmed', function () {
+      expect(validator.validateAssetVersion({ asset: { version: ' 1.1 ' } }, 'tileset.json')).toBe('1.1');
     });
 
     it.each([
@@ -157,7 +161,7 @@ describe('TilesetValidator', function () {
       ['not a string', 1, '1'],
       ['missing', undefined, 'nothing'],
     ])('should reject with 400 an asset.version that is %s and report the received value', function (_case, version, received) {
-      const check = (): void => validator.validateAssetVersion({ asset: { version } }, join(folder, 'tileset.json'));
+      const check = (): string => validator.validateAssetVersion({ asset: { version } }, join(folder, 'tileset.json'));
 
       expect(check).toThrow(AppError);
       expect(check).toThrow(expect.objectContaining({ status: StatusCodes.BAD_REQUEST }));

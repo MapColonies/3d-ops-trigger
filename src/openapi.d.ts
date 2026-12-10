@@ -76,12 +76,12 @@ export type components = {
        */
       modelPath: string;
       /**
-       * @description Full share path (must start with the configured base path) to the footprint shapefile (shape/Product.shp). .shx, .dbf, .prj (WGS84) and .cpg (UTF-8) must sit next to it
+       * @description Full share path (must start with the configured base path) to the product shapefile (shape/Product.shp), a single polygon (the footprint) whose attributes hold the product (prodID, prodName - unique in the catalog, srsId, srsName, producer, prodSys, prodVer, prodDate) and the summary of its parts (dateStart, dateEnd, minResM, maxResM, the accuracies, sensors). .shx, .dbf, .prj (WGS84) and .cpg (UTF-8) must sit next to it
        * @example \\domtest\models\paris\shape\Product.shp
        */
       productShapefilePath: string;
       /**
-       * @description Full share path (must start with the configured base path) to the parts metadata shapefile (shape/ShapeMetadata.shp). .shx, .dbf, .prj (WGS84) and .cpg (UTF-8) must sit next to it
+       * @description Full share path (must start with the configured base path) to the parts metadata shapefile (shape/ShapeMetadata.shp), one row per part, whose prodID must be the prodID of Product.shp. .shx, .dbf, .prj (WGS84) and .cpg (UTF-8) must sit next to it
        * @example \\domtest\models\paris\shape\ShapeMetadata.shp
        */
       metadataShapefilePath: string;
@@ -97,6 +97,10 @@ export type components = {
       productSubType?: string;
       description?: string;
       region: string[];
+      /**
+       * @description Classification, a number between 0 and 100 that is one of the lookup-tables classification values
+       * @example 4
+       */
       classification: string;
       keywords?: string;
     };

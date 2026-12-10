@@ -2,9 +2,9 @@ import { basename } from 'node:path';
 import type { Logger } from '@map-colonies/js-logger';
 import { ShapefileChunkReader, type ChunkProcessor, type ShapefileChunk } from '@map-colonies/shapefile-reader';
 import { StatusCodes } from 'http-status-codes';
-import type { Feature, MultiPolygon, Polygon } from 'geojson';
+import type { Feature } from 'geojson';
 import { inject, injectable } from 'tsyringe';
-import { AppError, geometrySchema, type LogContext } from '@map-colonies/3d-shared';
+import { AppError, extractProductShapefileRow, geometrySchema, type LogContext, type ProductShapefileRow } from '@map-colonies/3d-shared';
 import { SERVICES } from '@common/constants';
 import type { ConfigType } from '@common/config';
 import { ERROR_PRODUCT_GEOMETRY, ERROR_PRODUCT_SINGLE_FEATURE, SHAPEFILE_NO_FEATURES_MESSAGE } from './constants';
@@ -29,7 +29,7 @@ export class ProductReader {
     });
   }
 
-  public async read(productShapefilePath: string): Promise<Polygon | MultiPolygon> {
+  public async read(productShapefilePath: string): Promise<ProductShapefileRow> {
     const logContext = { ...this.logContext, function: this.read.name };
     this.logger.info({ msg: 'reading product shapefile', logContext, productShapefilePath });
 
@@ -45,7 +45,13 @@ export class ProductReader {
       throw new AppError('badRequest', StatusCodes.BAD_REQUEST, `Product shapefile is not valid: ${ERROR_PRODUCT_GEOMETRY}`, true);
     }
 
-    return geometry.data;
+    const product = extractProductShapefileRow(firstFeature);
+    if (!product.success) {
+      this.logger.error({ msg: 'product shapefile attributes are invalid', logContext, productShapefilePath, errors: product.errors });
+      throw new AppError('badRequest', StatusCodes.BAD_REQUEST, `Product shapefile is not valid: ${product.errors.join('; ')}`, true);
+    }
+
+    return product.data;
   }
 
   private async readAndProcess(productShapefilePath: string): Promise<{ count: number; firstFeature: Feature | undefined }> {

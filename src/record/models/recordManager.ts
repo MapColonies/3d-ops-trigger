@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Logger } from '@map-colonies/js-logger';
 import { inject, injectable } from 'tsyringe';
 import type { LogContext } from '@map-colonies/3d-shared';
@@ -9,6 +10,8 @@ import { TilesetValidator } from '../../validator/tilesetValidator';
 import { MetadataExtractor } from '../../extractor/metadataExtractor';
 import { ProductReader } from '../../extractor/productReader';
 import { TilesetReader } from '../../extractor/tilesetReader';
+import { JobnikClient } from '../../externalServices/jobnik/jobnikClient';
+import { toJobRecordMetadata } from './recordMetadata';
 
 export type IngestionPayload = components['schemas']['ingestionPayload'];
 export type UpdatePayload = components['schemas']['updatePayload'];
@@ -27,7 +30,8 @@ export class RecordManager {
     @inject(MetadataExtractor) private readonly metadataExtractor: MetadataExtractor,
     @inject(ProductReader) private readonly productReader: ProductReader,
     @inject(TilesetReader) private readonly tilesetReader: TilesetReader,
-    @inject(TilesetValidator) private readonly tilesetValidator: TilesetValidator
+    @inject(TilesetValidator) private readonly tilesetValidator: TilesetValidator,
+    @inject(JobnikClient) private readonly jobnikClient: JobnikClient
   ) {
     this.logContext = {
       fileName: __filename,
@@ -38,18 +42,26 @@ export class RecordManager {
   public async createIngestion(payload: IngestionPayload): Promise<JobResponse> {
     const logContext = { ...this.logContext, function: this.createIngestion.name };
     this.logger.info({ msg: 'creating ingestion job', logContext, modelPath: payload.modelPath });
+    this.validator.validateModelFormatEnabled(payload.modelPath);
     const files = await this.filesValidator.validateIngestionFiles(payload);
     await this.tilesetValidator.validate(files.modelPath);
     const tileset = await this.tilesetReader.readTileset(files.modelPath);
-    this.tilesetValidator.validateAssetVersion(tileset, files.modelPath);
+    const tilesVersion = this.tilesetValidator.validateAssetVersion(tileset, files.modelPath);
 
     const modelPolygon = this.tilesetReader.calculateModelPolygon(tileset, files.modelPath);
 
-    const [footprint, metadata] = await Promise.all([this.productReader.read(files.product.shp), this.metadataExtractor.extract(files)]);
+    const product = await this.productReader.read(files.product.shp);
+    const part = await this.metadataExtractor.extract(files, product.productId);
 
-    this.validator.validateFootprint(footprint, modelPolygon);
-    await this.validator.validateIngestion(payload, metadata);
-    return { jobId: 'stub-ingestion-job-id', status: 'PENDING' };
+    this.validator.validateFootprint(product.footprint, modelPolygon);
+    const request = await this.validator.validateIngestion(payload, { productId: product.productId, productName: product.productName });
+
+    return this.jobnikClient.createIngestionJob({
+      recordId: randomUUID(),
+      modelPath: files.relativePaths.modelPath,
+      metadataShapefilePath: files.relativePaths.metadataShapefilePath,
+      metadata: toJobRecordMetadata(request, product, { tilesVersion, countries: part.countries }),
+    });
   }
 
   public deleteRecord(id: string): JobResponse {

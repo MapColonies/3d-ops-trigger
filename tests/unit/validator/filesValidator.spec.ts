@@ -32,7 +32,7 @@ const validPayload: Ingestion3DPayload = {
   productShapefilePath: share('paris/shape/Product.shp'),
   metadataShapefilePath: share('paris/shape/ShapeMetadata.shp'),
   productType: '3DPhotoRealistic',
-  classification: 'abc123',
+  classification: '4',
   region: ['France'],
 };
 
@@ -64,6 +64,7 @@ describe('FilesValidator', function () {
       cpg: join(pvPath, 'paris/shape/Product.cpg'),
     });
     expect(files.metadata.dbf).toBe(join(pvPath, 'paris/shape/ShapeMetadata.dbf'));
+    expect(files.relativePaths).toEqual({ modelPath: 'paris/data/tileset.json', metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' });
   });
 
   it('should accept share paths written with forward slashes', async function () {

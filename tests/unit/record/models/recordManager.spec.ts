@@ -7,29 +7,55 @@ import type { MetadataExtractor } from '@src/extractor/metadataExtractor';
 import type { ProductReader } from '@src/extractor/productReader';
 import type { TilesetReader } from '@src/extractor/tilesetReader';
 import type { TilesetValidator } from '@src/validator/tilesetValidator';
+import type { JobnikClient } from '@src/externalServices/jobnik/jobnikClient';
 
 describe('RecordManager', function () {
   let manager: RecordManager;
-  let validator: { validateIngestion: ReturnType<typeof vi.fn>; validateFootprint: ReturnType<typeof vi.fn> };
+  let validator: {
+    validateIngestion: ReturnType<typeof vi.fn>;
+    validateFootprint: ReturnType<typeof vi.fn>;
+    validateModelFormatEnabled: ReturnType<typeof vi.fn>;
+  };
+  let jobnikClient: { createIngestionJob: ReturnType<typeof vi.fn> };
   let filesValidator: { validateIngestionFiles: ReturnType<typeof vi.fn> };
   let metadataExtractor: { extract: ReturnType<typeof vi.fn> };
   let productReader: { read: ReturnType<typeof vi.fn> };
   let tilesetReader: { readTileset: ReturnType<typeof vi.fn>; calculateModelPolygon: ReturnType<typeof vi.fn> };
   let tilesetValidator: { validate: ReturnType<typeof vi.fn>; validateAssetVersion: ReturnType<typeof vi.fn> };
 
-  const files = { modelPath: '/models/paris/data/tileset.json', product: { shp: '/models/paris/shape/Product.shp' }, metadata: {} };
-  const extracted = { productId: 'p-1', srsId: '4326' };
+  const files = {
+    modelPath: '/models/paris/data/tileset.json',
+    product: { shp: '/models/paris/shape/Product.shp' },
+    metadata: {},
+    relativePaths: { modelPath: 'paris/data/tileset.json', metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' },
+  };
+  const product = {
+    productId: 'p-1',
+    productName: 'paris',
+    srsId: '4326',
+    srsName: 'WGS84GEO',
+    producerName: 'ACME',
+    imagingTimeBeginUTC: '2025-07-06T00:00:00.000Z',
+    imagingTimeEndUTC: '2025-07-08T00:00:00.000Z',
+  };
+  const part = { productId: 'p-1', partId: 3, countries: ['France', 'Germany'] };
+  const jobResponse = { jobId: 'job-1', status: 'PENDING' };
   const footprint = { type: 'Polygon', coordinates: [[[2.33, 48.85]]] };
   const modelPolygon = { type: 'Polygon', coordinates: [[[2.34, 48.86]]] };
   const tileset = { asset: { version: '1.0' } };
 
   beforeEach(async function () {
-    validator = { validateIngestion: vi.fn().mockResolvedValue(undefined), validateFootprint: vi.fn() };
+    validator = {
+      validateIngestion: vi.fn(async (request: unknown) => Promise.resolve(request)),
+      validateFootprint: vi.fn(),
+      validateModelFormatEnabled: vi.fn(),
+    };
+    jobnikClient = { createIngestionJob: vi.fn().mockResolvedValue(jobResponse) };
     filesValidator = { validateIngestionFiles: vi.fn().mockResolvedValue(files) };
-    metadataExtractor = { extract: vi.fn().mockResolvedValue(extracted) };
-    productReader = { read: vi.fn().mockResolvedValue(footprint) };
+    metadataExtractor = { extract: vi.fn().mockResolvedValue(part) };
+    productReader = { read: vi.fn().mockResolvedValue({ ...product, footprint }) };
     tilesetReader = { readTileset: vi.fn().mockResolvedValue(tileset), calculateModelPolygon: vi.fn().mockReturnValue(modelPolygon) };
-    tilesetValidator = { validate: vi.fn().mockResolvedValue(undefined), validateAssetVersion: vi.fn() };
+    tilesetValidator = { validate: vi.fn().mockResolvedValue(undefined), validateAssetVersion: vi.fn().mockReturnValue('1.1') };
     manager = new RecordManager(
       await jsLogger({ enabled: false }),
       validator as unknown as ValidationManager,
@@ -37,12 +63,59 @@ describe('RecordManager', function () {
       metadataExtractor as unknown as MetadataExtractor,
       productReader as unknown as ProductReader,
       tilesetReader as unknown as TilesetReader,
-      tilesetValidator as unknown as TilesetValidator
+      tilesetValidator as unknown as TilesetValidator,
+      jobnikClient as unknown as JobnikClient
     );
   });
 
   describe('createIngestion', function () {
-    it('should return a job response with a jobId and status', async function () {
+    it('should create the ingestion job and return its id and status', async function () {
+      const payload: IngestionPayload = {
+        modelPath: 'paris/data/tileset.json',
+        productShapefilePath: 'paris/shape/Product.shp',
+        metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
+        productType: '3DPhotoRealistic',
+        classification: '4',
+        region: ['France'],
+        keywords: 'paris',
+      };
+
+      const result = await manager.createIngestion(payload);
+
+      expect(result).toEqual(jobResponse);
+      expect(validator.validateModelFormatEnabled).toHaveBeenCalledWith(payload.modelPath);
+      expect(jobnikClient.createIngestionJob).toHaveBeenCalledWith({
+        recordId: expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown,
+        modelPath: 'paris/data/tileset.json',
+        metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
+        metadata: expect.objectContaining({
+          productId: 'p-1',
+          productType: '3DPhotoRealistic',
+          classification: '4',
+          productName: 'paris',
+          srsId: '4326',
+          srsName: 'WGS84GEO',
+          producerName: 'ACME',
+          keywords: 'paris',
+          imagingTimeBeginUTC: '2025-07-06T00:00:00.000Z',
+          imagingTimeEndUTC: '2025-07-08T00:00:00.000Z',
+          footprint,
+          tilesVersion: '1.1',
+          region: ['France', 'Germany'],
+        }) as unknown,
+      });
+      expect(filesValidator.validateIngestionFiles).toHaveBeenCalledWith(payload);
+      expect(productReader.read).toHaveBeenCalledWith(files.product.shp);
+      expect(metadataExtractor.extract).toHaveBeenCalledWith(files, product.productId);
+      expect(tilesetValidator.validate).toHaveBeenCalledWith(files.modelPath);
+      expect(tilesetReader.readTileset).toHaveBeenCalledExactlyOnceWith(files.modelPath);
+      expect(tilesetValidator.validateAssetVersion).toHaveBeenCalledWith(tileset, files.modelPath);
+      expect(tilesetReader.calculateModelPolygon).toHaveBeenCalledWith(tileset, files.modelPath);
+      expect(validator.validateFootprint).toHaveBeenCalledWith(footprint, modelPolygon);
+      expect(validator.validateIngestion).toHaveBeenCalledWith(payload, { productId: product.productId, productName: product.productName });
+    });
+
+    it('should build the job record from the request as the validator returns it', async function () {
       const payload: IngestionPayload = {
         modelPath: 'paris/data/tileset.json',
         productShapefilePath: 'paris/shape/Product.shp',
@@ -51,20 +124,13 @@ describe('RecordManager', function () {
         classification: '4',
         region: ['France'],
       };
+      validator.validateIngestion.mockResolvedValue({ ...payload, keywords: 'parsed' });
 
-      const result = await manager.createIngestion(payload);
+      await manager.createIngestion(payload);
 
-      expect(result.jobId).toBeTypeOf('string');
-      expect(result.status).toBeTypeOf('string');
-      expect(filesValidator.validateIngestionFiles).toHaveBeenCalledWith(payload);
-      expect(productReader.read).toHaveBeenCalledWith(files.product.shp);
-      expect(metadataExtractor.extract).toHaveBeenCalledWith(files);
-      expect(tilesetValidator.validate).toHaveBeenCalledWith(files.modelPath);
-      expect(tilesetReader.readTileset).toHaveBeenCalledExactlyOnceWith(files.modelPath);
-      expect(tilesetValidator.validateAssetVersion).toHaveBeenCalledWith(tileset, files.modelPath);
-      expect(tilesetReader.calculateModelPolygon).toHaveBeenCalledWith(tileset, files.modelPath);
-      expect(validator.validateFootprint).toHaveBeenCalledWith(footprint, modelPolygon);
-      expect(validator.validateIngestion).toHaveBeenCalledWith(payload, extracted);
+      expect(jobnikClient.createIngestionJob).toHaveBeenCalledWith(
+        expect.objectContaining({ metadata: expect.objectContaining({ keywords: 'parsed' }) as unknown })
+      );
     });
 
     it('should reject when the product shapefile is invalid', async function () {
@@ -136,6 +202,40 @@ describe('RecordManager', function () {
         })
       ).rejects.toThrow('low coverage');
       expect(validator.validateIngestion).not.toHaveBeenCalled();
+    });
+
+    it('should not create a job when the ingestion validation fails', async function () {
+      validator.validateIngestion.mockRejectedValue(new Error('product id is not unique!'));
+
+      await expect(
+        manager.createIngestion({
+          modelPath: 'paris/data/tileset.json',
+          productShapefilePath: 'paris/shape/Product.shp',
+          metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
+          productType: '3DPhotoRealistic',
+          classification: '4',
+          region: ['France'],
+        })
+      ).rejects.toThrow('product id is not unique!');
+      expect(jobnikClient.createIngestionJob).not.toHaveBeenCalled();
+    });
+
+    it('should reject a disabled model format before touching any file', async function () {
+      validator.validateModelFormatEnabled.mockImplementation(() => {
+        throw new Error('.3tz models are not supported in this environment');
+      });
+
+      await expect(
+        manager.createIngestion({
+          modelPath: 'paris/data/model.3tz',
+          productShapefilePath: 'paris/shape/Product.shp',
+          metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
+          productType: '3DPhotoRealistic',
+          classification: '4',
+          region: ['France'],
+        })
+      ).rejects.toThrow('.3tz models are not supported in this environment');
+      expect(filesValidator.validateIngestionFiles).not.toHaveBeenCalled();
     });
 
     it('should not extract metadata when the files are invalid', async function () {

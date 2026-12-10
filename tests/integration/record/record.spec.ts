@@ -1,14 +1,17 @@
 import { jsLogger } from '@map-colonies/js-logger';
-import { describe, it, expect, beforeAll, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import nock from 'nock';
 import { trace } from '@opentelemetry/api';
 import httpStatusCodes from 'http-status-codes';
 import { createRequestSender, type RequestSender } from '@map-colonies/openapi-supertest';
+import { insertRecordTaskSchema, planUploadTaskSchema } from '@map-colonies/3d-shared';
 import type { paths, operations } from '@openapi';
 import { getApp } from '@src/app';
 import { SERVICES } from '@common/constants';
 import { getConfig, initConfig, type LookupTablesConfig } from '@src/common/config';
 import type { IngestionPayload } from '@src/record/models/recordManager';
+import { ERROR_3TZ_DISABLED } from '@src/validator/validationManager';
+import { startFakeJobnik, type FakeJobnik } from '@tests/helpers/fakeJobnik';
 
 const ingestionPayload: IngestionPayload = {
   modelPath: '\\\\domtest\\models\\paris\\data\\tileset.json',
@@ -21,12 +24,13 @@ const ingestionPayload: IngestionPayload = {
 
 let lookupTables: LookupTablesConfig;
 let catalogUrl: string;
+let jobnik: FakeJobnik;
 
 const mockLookupTables = (): void => {
   nock(lookupTables.url)
     .persist()
     .get(`/${lookupTables.subUrl}/classification`)
-    .reply(httpStatusCodes.OK, [{ value: '4', translationCode: 'restricted' }])
+    .reply(httpStatusCodes.OK, [{ value: '4', translationCode: 'unclassified' }])
     .get(`/${lookupTables.subUrl}/countries`)
     .reply(httpStatusCodes.OK, [{ value: 'France', translationCode: 'france' }]);
 };
@@ -39,6 +43,8 @@ describe('record', function () {
   let requestSender: RequestSender<paths, operations>;
 
   beforeAll(async function () {
+    jobnik = await startFakeJobnik();
+    process.env.JOBNIK_URL = jobnik.url;
     await initConfig(true);
     lookupTables = getConfig().get('externalServices.lookupTables');
     catalogUrl = getConfig().get('externalServices.catalogUrl');
@@ -58,22 +64,45 @@ describe('record', function () {
 
   afterEach(function () {
     nock.cleanAll();
+    jobnik.reset();
+  });
+
+  afterAll(async function () {
+    delete process.env.JOBNIK_URL;
+    await jobnik.close();
   });
 
   describe('POST /record', function () {
     describe('Happy Path 🙂', function () {
-      it.each([
-        ['a tileset.json model', '\\\\domtest\\models\\paris\\data\\tileset.json'],
-        ['a .3tz model', '\\\\domtest\\models\\paris\\data\\model.3tz'],
-      ])('should return 201 and a job response for %s', async function (_case, modelPath) {
+      it('should return 201 and create the Jobnik ingestion job for a tileset.json model', async function () {
         mockLookupTables();
         mockCatalogFind();
 
-        const response = await requestSender.createRecord({ requestBody: { ...ingestionPayload, modelPath } });
+        const response = await requestSender.createRecord({ requestBody: ingestionPayload });
 
         expect(response).toSatisfyApiSpec();
         expect(response.status).toBe(httpStatusCodes.CREATED);
-        expect(response.body).toMatchObject({ status: 'PENDING' });
+        expect(response.body).toEqual({ jobId: 'job-1', status: 'PENDING' });
+
+        const { calls } = jobnik;
+
+        expect(calls.job?.name).toBe('3D-Ingestion');
+        expect(calls.stages).toEqual(['validation', 'create-upload-tasks', 'upload-files', 'insert-parts', 'finalize']);
+        expect(calls.tasks.map((task) => task.stageId)).toEqual(['stage-5', 'stage-4', 'stage-2', 'stage-1']);
+
+        const recordId = calls.job?.data.recordId;
+        const [insertRecord, insertParts, planUpload, validateShapefiles] = calls.tasks.map((task) => task.data);
+
+        expect(validateShapefiles).toEqual({ recordId, metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' });
+        expect(planUpload).toEqual({ sourceDir: 'paris/data', s3KeyPrefix: recordId });
+        expect(insertParts).toEqual({
+          productId: calls.job?.data.productId,
+          productVersion: 1,
+          metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
+        });
+        expect(insertRecord).toMatchObject({ recordId, tilesetFilename: 'tileset.json', metadata: { region: ['France'], tilesVersion: '1.0' } });
+        expect(planUploadTaskSchema.safeParse(planUpload).success).toBe(true);
+        expect(insertRecordTaskSchema.safeParse(insertRecord).error).toBeUndefined();
       });
     });
 
@@ -99,10 +128,11 @@ describe('record', function () {
         ['classification is empty', { classification: '' }, 'classification'],
         ['region is empty', { region: [] }, 'region'],
         ["a region value can't be empty", { region: ['France', ''] }, 'region/1'],
-        ['the classification value is not in the lookup table', { classification: 'notInLookup' }, 'classification'],
+        ['the classification value is not in the lookup table', { classification: '6' }, 'classification'],
         ['invalid region value', { region: ['invalid-region'] }, 'region'],
         ['region values must be unique', { region: ['France', 'France'] }, 'region'],
         ['invalid productType value', { productType: 'NOT_A_3D_TYPE' }, 'productType'],
+        ['the request sends productName, which comes from Product.shp', { productName: 'paris' }, 'must NOT have additional properties'],
         ['invalid classification value', { classification: '4-a' }, 'classification'],
       ])('should return 400 when %s', async function (_case, override, field) {
         mockLookupTables();
@@ -116,7 +146,6 @@ describe('record', function () {
 
       it.each([
         ['an unknown field', { unknownField: 'x' }],
-        ['productName', { productName: 'paris' }],
         ['productId', { productId: 'paris-1' }],
       ])('should return 400 when %s is sent', async function (_case, extraField) {
         const response = await requestSender.createRecord({ requestBody: { ...ingestionPayload, ...extraField } });
@@ -162,6 +191,28 @@ describe('record', function () {
         expect(response).toSatisfyApiSpec();
         expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
         expect(response.body).toHaveProperty('message', 'product id is not unique!');
+      });
+
+      it('should return 400 for a .3tz model while extraction is disabled', async function () {
+        const response = await requestSender.createRecord({
+          requestBody: { ...ingestionPayload, modelPath: '\\\\domtest\\models\\paris\\data\\model.3tz' },
+        });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+        expect(response.body).toHaveProperty('message', ERROR_3TZ_DISABLED);
+      });
+
+      it('should return 400 when an ingestion job for the product is already running', async function () {
+        mockLookupTables();
+        mockCatalogFind();
+        jobnik.reset([{ id: 'job-0', status: 'IN_PROGRESS', data: { productId: 'other', productName: 'paris' } }]);
+
+        const response = await requestSender.createRecord({ requestBody: ingestionPayload });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+        expect(jobnik.calls.job).toBeUndefined();
       });
     });
 
