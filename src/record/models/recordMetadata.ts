@@ -4,10 +4,9 @@ import type { Ingestion3DPayload, JobRecordMetadata, ProductShapefileRow } from 
 export const toJobRecordMetadata = (
   payload: Ingestion3DPayload,
   product: ProductShapefileRow,
-  model: { tilesVersion: string; countries: string[] }
+  model: { countries: string[] }
 ): JobRecordMetadata => ({
   ...pickFields(payload, payloadFields),
   ...pickFields(product, productShapefileFields),
-  tilesVersion: model.tilesVersion,
   region: [...new Set([...payload.region, ...model.countries])],
 });

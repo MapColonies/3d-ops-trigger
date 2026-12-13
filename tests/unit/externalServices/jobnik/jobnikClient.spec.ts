@@ -207,16 +207,13 @@ describe('JobnikClient', function () {
       expect(taskOf(STAGE_TYPES.finalize)).toMatchObject({ recordId, tilesetFilename: 'root.json' });
     });
 
-    it('should key insert-parts by the productId and the first product version', async function () {
+    it('should key insert-parts by the record id', async function () {
       const client = await create();
+      const ingestion = input('paris/data/tileset.json');
 
-      await client.createIngestionJob(input('paris/data/tileset.json'));
+      await client.createIngestionJob(ingestion);
 
-      expect(taskOf(STAGE_TYPES.insertParts)).toEqual({
-        productId: 'P_1',
-        productVersion: 1,
-        metadataShapefilePath: input('paris/data/tileset.json').metadataShapefilePath,
-      });
+      expect(taskOf(STAGE_TYPES.insertParts)).toEqual({ recordId: ingestion.recordId, metadataShapefilePath: ingestion.metadataShapefilePath });
     });
 
     it('should extract a 3tz into a temp folder named by the record id, upload it and delete it', async function () {

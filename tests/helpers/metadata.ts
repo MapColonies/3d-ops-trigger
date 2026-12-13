@@ -22,6 +22,7 @@ export const buildProductAttributes = (): Record<string, string | number> => ({
   producer: 'IGNFR',
   prodSys: 'sys',
   prodVer: '1',
+  tilesVer: '1.0',
   prodDate: '2025-07-10',
   dateStart: '2025-07-06',
   dateEnd: '2025-07-08',

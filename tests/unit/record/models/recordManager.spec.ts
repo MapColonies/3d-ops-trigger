@@ -21,7 +21,11 @@ describe('RecordManager', function () {
   let metadataExtractor: { extract: ReturnType<typeof vi.fn> };
   let productReader: { read: ReturnType<typeof vi.fn> };
   let tilesetReader: { readTileset: ReturnType<typeof vi.fn>; calculateModelPolygon: ReturnType<typeof vi.fn> };
-  let tilesetValidator: { validate: ReturnType<typeof vi.fn>; validateAssetVersion: ReturnType<typeof vi.fn> };
+  let tilesetValidator: {
+    validate: ReturnType<typeof vi.fn>;
+    validateAssetVersion: ReturnType<typeof vi.fn>;
+    validateProductTilesVersion: ReturnType<typeof vi.fn>;
+  };
 
   const files = {
     modelPath: '/models/paris/data/tileset.json',
@@ -35,6 +39,7 @@ describe('RecordManager', function () {
     srsId: '4326',
     srsName: 'WGS84GEO',
     producerName: 'ACME',
+    tilesVersion: '1.1',
     imagingTimeBeginUTC: '2025-07-06T00:00:00.000Z',
     imagingTimeEndUTC: '2025-07-08T00:00:00.000Z',
   };
@@ -55,7 +60,11 @@ describe('RecordManager', function () {
     metadataExtractor = { extract: vi.fn().mockResolvedValue(part) };
     productReader = { read: vi.fn().mockResolvedValue({ ...product, footprint }) };
     tilesetReader = { readTileset: vi.fn().mockResolvedValue(tileset), calculateModelPolygon: vi.fn().mockReturnValue(modelPolygon) };
-    tilesetValidator = { validate: vi.fn().mockResolvedValue(undefined), validateAssetVersion: vi.fn().mockReturnValue('1.1') };
+    tilesetValidator = {
+      validate: vi.fn().mockResolvedValue(undefined),
+      validateAssetVersion: vi.fn().mockReturnValue('1.1'),
+      validateProductTilesVersion: vi.fn(),
+    };
     manager = new RecordManager(
       await jsLogger({ enabled: false }),
       validator as unknown as ValidationManager,
@@ -110,6 +119,7 @@ describe('RecordManager', function () {
       expect(tilesetValidator.validate).toHaveBeenCalledWith(files.modelPath);
       expect(tilesetReader.readTileset).toHaveBeenCalledExactlyOnceWith(files.modelPath);
       expect(tilesetValidator.validateAssetVersion).toHaveBeenCalledWith(tileset, files.modelPath);
+      expect(tilesetValidator.validateProductTilesVersion).toHaveBeenCalledWith('1.1', '1.1', files.modelPath);
       expect(tilesetReader.calculateModelPolygon).toHaveBeenCalledWith(tileset, files.modelPath);
       expect(validator.validateFootprint).toHaveBeenCalledWith(footprint, modelPolygon);
       expect(validator.validateIngestion).toHaveBeenCalledWith(payload, { productId: product.productId, productName: product.productName });

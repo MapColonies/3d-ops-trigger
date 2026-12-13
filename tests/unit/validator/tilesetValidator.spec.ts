@@ -143,6 +143,24 @@ describe('TilesetValidator', function () {
     await expect(validator.validate(path)).rejects.toThrow('tileset.json: tileset is unreadable');
   });
 
+  describe('validateProductTilesVersion', function () {
+    it('should accept a Product tilesVer equal to the tileset asset.version', function () {
+      expect(() => validator.validateProductTilesVersion('1.1', '1.1', 'tileset.json')).not.toThrow();
+    });
+
+    it.each([
+      ['1.0', '1.1'],
+      ['1.0', '1.0.0'],
+    ])('should reject the Product tilesVer %s with the tileset asset.version %s as a 400', function (productVersion, assetVersion) {
+      const check = (): void => validator.validateProductTilesVersion(productVersion, assetVersion, 'tileset.json');
+
+      expect(check).toThrow(AppError);
+      expect(check).toThrow(
+        `the Product tilesVer must be the tileset asset.version, received tilesVer ${productVersion} and asset.version ${assetVersion}`
+      );
+    });
+  });
+
   describe('validateAssetVersion', function () {
     it.each(['1.0', '1.1', '1.2', '1.0.0', '2.0', '10.3'])('should accept asset.version %s', function (version) {
       expect(validator.validateAssetVersion({ asset: { version } }, 'tileset.json')).toBe(version);

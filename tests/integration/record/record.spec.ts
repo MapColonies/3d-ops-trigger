@@ -95,11 +95,7 @@ describe('record', function () {
 
         expect(validateShapefiles).toEqual({ recordId, metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' });
         expect(planUpload).toEqual({ sourceDir: 'paris/data', s3KeyPrefix: recordId });
-        expect(insertParts).toEqual({
-          productId: calls.job?.data.productId,
-          productVersion: 1,
-          metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
-        });
+        expect(insertParts).toEqual({ recordId, metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' });
         expect(insertRecord).toMatchObject({ recordId, tilesetFilename: 'tileset.json', metadata: { region: ['France'], tilesVersion: '1.0' } });
         expect(planUploadTaskSchema.safeParse(planUpload).success).toBe(true);
         expect(insertRecordTaskSchema.safeParse(insertRecord).error).toBeUndefined();

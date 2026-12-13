@@ -46,11 +46,12 @@ export class RecordManager {
     const files = await this.filesValidator.validateIngestionFiles(payload);
     await this.tilesetValidator.validate(files.modelPath);
     const tileset = await this.tilesetReader.readTileset(files.modelPath);
-    const tilesVersion = this.tilesetValidator.validateAssetVersion(tileset, files.modelPath);
+    const assetVersion = this.tilesetValidator.validateAssetVersion(tileset, files.modelPath);
 
     const modelPolygon = this.tilesetReader.calculateModelPolygon(tileset, files.modelPath);
 
     const product = await this.productReader.read(files.product.shp);
+    this.tilesetValidator.validateProductTilesVersion(product.tilesVersion, assetVersion, files.modelPath);
     const part = await this.metadataExtractor.extract(files, product.productId);
 
     this.validator.validateFootprint(product.footprint, modelPolygon);
@@ -60,7 +61,7 @@ export class RecordManager {
       recordId: randomUUID(),
       modelPath: files.relativePaths.modelPath,
       metadataShapefilePath: files.relativePaths.metadataShapefilePath,
-      metadata: toJobRecordMetadata(request, product, { tilesVersion, countries: part.countries }),
+      metadata: toJobRecordMetadata(request, product, { countries: part.countries }),
     });
   }
 

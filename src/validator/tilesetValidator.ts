@@ -6,7 +6,14 @@ import { ValidationIssueSeverity, ValidationOptions, Validators, type Validation
 import { AppError, tilesVersionSchema, type LogContext } from '@map-colonies/3d-shared';
 import { SERVICES } from '@common/constants';
 import { TilesetReader } from '../extractor/tilesetReader';
-import { ASSET_VERSION_UNSUPPORTED, ERROR_TILESET_ASSET_VERSION, ERROR_TILESET_MISSING, ERROR_TILESET_VALIDATION_FAILED } from './constants';
+import {
+  ASSET_VERSION_UNSUPPORTED,
+  ERROR_TILES_VERSION_MISMATCH,
+  ERROR_TILESET_ASSET_VERSION,
+  ERROR_TILESET_MISSING,
+  ERROR_TILESET_VALIDATION_FAILED,
+  TILES_VERSION_MISMATCH,
+} from './constants';
 import type { IssueDetails } from './interfaces';
 
 const ASSET_VERSION_PATH = '/asset/version';
@@ -64,6 +71,19 @@ export class TilesetValidator {
       this.reject(logContext, modelPath, [this.toVersionIssue(version)]);
     }
     return result.data;
+  }
+
+  public validateProductTilesVersion(productTilesVersion: string, assetVersion: string, modelPath: string): void {
+    const logContext = { ...this.logContext, function: this.validateProductTilesVersion.name };
+    if (productTilesVersion !== assetVersion) {
+      this.reject(logContext, modelPath, [
+        {
+          type: TILES_VERSION_MISMATCH,
+          message: `${ERROR_TILES_VERSION_MISMATCH}, received tilesVer ${productTilesVersion} and asset.version ${assetVersion}`,
+          path: ASSET_VERSION_PATH,
+        },
+      ]);
+    }
   }
 
   private async legacyVersionIssues(modelPath: string, specErrors: IssueDetails[]): Promise<IssueDetails[]> {

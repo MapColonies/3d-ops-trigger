@@ -22,7 +22,6 @@ import type { IngestionJobInput, ProductKey, StagePlan } from './interfaces';
 import {
   ERROR_JOBNIK_CREATE_JOB,
   ERROR_JOBNIK_IN_FLIGHT_QUERY,
-  INITIAL_PRODUCT_VERSION,
   IN_FLIGHT_JOB_STATUSES,
   JOBS_PAGE_SIZE,
   DEFAULT_TASK_MAX_ATTEMPTS,
@@ -128,10 +127,7 @@ export class JobnikClient {
       { type: STAGE_TYPES.createUploadTasks, task: { sourceDir, s3KeyPrefix: input.recordId } },
       { type: STAGE_TYPES.uploadFiles },
       is3tz && { type: STAGE_TYPES.deleteExtracted3tz, task: { storageProvider: STORAGE_PROVIDERS.FS, paths: [tempDir] } },
-      {
-        type: STAGE_TYPES.insertParts,
-        task: { productId: input.metadata.productId, productVersion: INITIAL_PRODUCT_VERSION, metadataShapefilePath: input.metadataShapefilePath },
-      },
+      { type: STAGE_TYPES.insertParts, task: { recordId: input.recordId, metadataShapefilePath: input.metadataShapefilePath } },
       {
         type: STAGE_TYPES.finalize,
         task: { recordId: input.recordId, tilesetFilename, metadata: input.metadata },
