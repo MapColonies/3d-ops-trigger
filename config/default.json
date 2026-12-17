@@ -42,14 +42,7 @@
     }
   },
   "jobnik": {
-    "url": "http://127.0.0.1:8080",
-    "ingestion": {
-      "stages": {
-        "extraction": {
-          "enabled": false
-        }
-      }
-    }
+    "url": "http://127.0.0.1:8080"
   },
   "productReader": {
     "maxVerticesPerChunk": 10000

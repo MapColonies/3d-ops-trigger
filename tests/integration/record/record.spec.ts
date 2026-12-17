@@ -10,7 +10,6 @@ import { getApp } from '@src/app';
 import { SERVICES } from '@common/constants';
 import { getConfig, initConfig, type LookupTablesConfig } from '@src/common/config';
 import type { IngestionPayload } from '@src/record/models/recordManager';
-import { ERROR_3TZ_DISABLED } from '@src/validator/validationManager';
 import { startFakeJobnik, type FakeJobnik } from '@tests/helpers/fakeJobnik';
 
 const ingestionPayload: IngestionPayload = {
@@ -100,6 +99,27 @@ describe('record', function () {
         expect(planUploadTaskSchema.safeParse(planUpload).success).toBe(true);
         expect(insertRecordTaskSchema.safeParse(insertRecord).error).toBeUndefined();
       });
+
+      it('should return 201 and add the extraction stages for a .3tz model', async function () {
+        mockLookupTables();
+        mockCatalogFind();
+
+        const response = await requestSender.createRecord({
+          requestBody: { ...ingestionPayload, modelPath: '\\\\domtest\\models\\paris\\data\\model.3tz' },
+        });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.CREATED);
+        expect(jobnik.calls.stages).toEqual([
+          'validation',
+          'extract-3tz',
+          'create-upload-tasks',
+          'upload-files',
+          'delete-extracted-3tz',
+          'insert-parts',
+          'finalize',
+        ]);
+      });
     });
 
     describe('Bad Path 😡', function () {
@@ -187,16 +207,6 @@ describe('record', function () {
         expect(response).toSatisfyApiSpec();
         expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
         expect(response.body).toHaveProperty('message', 'product id is not unique!');
-      });
-
-      it('should return 400 for a .3tz model while extraction is disabled', async function () {
-        const response = await requestSender.createRecord({
-          requestBody: { ...ingestionPayload, modelPath: '\\\\domtest\\models\\paris\\data\\model.3tz' },
-        });
-
-        expect(response).toSatisfyApiSpec();
-        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
-        expect(response.body).toHaveProperty('message', ERROR_3TZ_DISABLED);
       });
 
       it('should return 400 when an ingestion job for the product is already running', async function () {

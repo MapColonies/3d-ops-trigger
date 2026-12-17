@@ -8,17 +8,7 @@
     }
   },
   "jobnik": {
-    "url": "JOBNIK_URL",
-    "ingestion": {
-      "stages": {
-        "extraction": {
-          "enabled": {
-            "__name": "JOBNIK_INGESTION_EXTRACTION_ENABLED",
-            "__format": "boolean"
-          }
-        }
-      }
-    }
+    "url": "JOBNIK_URL"
   },
   "productReader": {
     "maxVerticesPerChunk": {

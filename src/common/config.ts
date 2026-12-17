@@ -19,19 +19,8 @@ interface ValidationConfig {
   intersectionPercentageLimit: number;
 }
 
-interface StageFlagConfig {
-  enabled: boolean;
-}
-
-interface IngestionStagesConfig {
-  extraction: StageFlagConfig;
-}
-
 interface JobnikConfig {
   url: string;
-  ingestion: {
-    stages: IngestionStagesConfig;
-  };
 }
 
 interface ExternalServicesConfig {
@@ -50,14 +39,6 @@ type OpsTriggerConfigType = commonBoilerplateV3Type & {
 
 type ConfigType = ConfigInstance<OpsTriggerConfigType>;
 
-const stageFlagSchema = {
-  type: 'object',
-  required: ['enabled'],
-  properties: {
-    enabled: { type: 'boolean' },
-  },
-};
-
 const opsTriggerConfigSchema = {
   $id: 'https://mapcolonies.com/3d/opsTrigger/v1',
   type: 'object',
@@ -69,22 +50,9 @@ const opsTriggerConfigSchema = {
       properties: {
         jobnik: {
           type: 'object',
-          required: ['url', 'ingestion'],
+          required: ['url'],
           properties: {
             url: { type: 'string', minLength: 1 },
-            ingestion: {
-              type: 'object',
-              required: ['stages'],
-              properties: {
-                stages: {
-                  type: 'object',
-                  required: ['extraction'],
-                  properties: {
-                    extraction: stageFlagSchema,
-                  },
-                },
-              },
-            },
           },
         },
         paths: {
@@ -147,13 +115,4 @@ function getConfig(): ConfigType {
 }
 
 export { getConfig, initConfig };
-export type {
-  ConfigType,
-  LookupTablesConfig,
-  ExternalServicesConfig,
-  IngestionStagesConfig,
-  JobnikConfig,
-  PathsConfig,
-  ProductReaderConfig,
-  ValidationConfig,
-};
+export type { ConfigType, LookupTablesConfig, ExternalServicesConfig, JobnikConfig, PathsConfig, ProductReaderConfig, ValidationConfig };

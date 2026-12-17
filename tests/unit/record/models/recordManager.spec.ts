@@ -14,7 +14,6 @@ describe('RecordManager', function () {
   let validator: {
     validateIngestion: ReturnType<typeof vi.fn>;
     validateFootprint: ReturnType<typeof vi.fn>;
-    validateModelFormatEnabled: ReturnType<typeof vi.fn>;
   };
   let jobnikClient: { createIngestionJob: ReturnType<typeof vi.fn> };
   let filesValidator: { validateIngestionFiles: ReturnType<typeof vi.fn> };
@@ -53,7 +52,6 @@ describe('RecordManager', function () {
     validator = {
       validateIngestion: vi.fn(async (request: unknown) => Promise.resolve(request)),
       validateFootprint: vi.fn(),
-      validateModelFormatEnabled: vi.fn(),
     };
     jobnikClient = { createIngestionJob: vi.fn().mockResolvedValue(jobResponse) };
     filesValidator = { validateIngestionFiles: vi.fn().mockResolvedValue(files) };
@@ -92,7 +90,6 @@ describe('RecordManager', function () {
       const result = await manager.createIngestion(payload);
 
       expect(result).toEqual(jobResponse);
-      expect(validator.validateModelFormatEnabled).toHaveBeenCalledWith(payload.modelPath);
       expect(jobnikClient.createIngestionJob).toHaveBeenCalledWith({
         recordId: expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown,
         modelPath: 'paris/data/tileset.json',
@@ -228,24 +225,6 @@ describe('RecordManager', function () {
         })
       ).rejects.toThrow('product id is not unique!');
       expect(jobnikClient.createIngestionJob).not.toHaveBeenCalled();
-    });
-
-    it('should reject a disabled model format before touching any file', async function () {
-      validator.validateModelFormatEnabled.mockImplementation(() => {
-        throw new Error('.3tz models are not supported in this environment');
-      });
-
-      await expect(
-        manager.createIngestion({
-          modelPath: 'paris/data/model.3tz',
-          productShapefilePath: 'paris/shape/Product.shp',
-          metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
-          productType: '3DPhotoRealistic',
-          classification: '4',
-          region: ['France'],
-        })
-      ).rejects.toThrow('.3tz models are not supported in this environment');
-      expect(filesValidator.validateIngestionFiles).not.toHaveBeenCalled();
     });
 
     it('should not extract metadata when the files are invalid', async function () {
