@@ -3,7 +3,7 @@ import { inject, singleton } from 'tsyringe';
 import { StatusCodes } from 'http-status-codes';
 import type { Logger } from '@map-colonies/js-logger';
 import type { Registry } from 'prom-client';
-import { JobnikSDK, type Job } from '@map-colonies/jobnik-sdk';
+import { JobnikSDK, type Job, type JobId } from '@map-colonies/jobnik-sdk';
 import {
   AppError,
   JOB_TYPES,
@@ -119,27 +119,28 @@ export class JobnikClient {
   }
 
   private planIngestionStages(input: IngestionJobInput): StagePlan[] {
-    const is3tz = extname(input.modelPath).toLowerCase() === ARCHIVE_EXTENSION;
-    const tempDir = input.recordId;
-    const sourceDir = is3tz ? tempDir : posix.dirname(input.modelPath);
-    const tilesetFilename = is3tz ? TILESET_FILENAME : basename(input.modelPath);
+    const { recordId, metadataShapefilePath, modelPath, metadata } = input;
+    const is3tz = extname(modelPath).toLowerCase() === ARCHIVE_EXTENSION;
+    const tempDir = recordId;
+    const sourceDir = is3tz ? tempDir : posix.dirname(modelPath);
+    const tilesetFilename = is3tz ? TILESET_FILENAME : basename(modelPath);
 
-    const plan: (StagePlan | false)[] = [
-      { type: STAGE_TYPES.validation, task: { recordId: input.recordId, metadataShapefilePath: input.metadataShapefilePath } },
-      is3tz && { type: STAGE_TYPES.extract3tz, task: { archivePath: input.modelPath, tempDir } },
-      { type: STAGE_TYPES.createUploadTasks, task: { sourceDir, s3KeyPrefix: input.recordId } },
-      { type: STAGE_TYPES.uploadFiles },
-      is3tz && { type: STAGE_TYPES.deleteExtracted3tz, task: { storageProvider: STORAGE_PROVIDERS.FS, paths: [tempDir] } },
-      { type: STAGE_TYPES.insertParts, task: { recordId: input.recordId, metadataShapefilePath: input.metadataShapefilePath } },
-      {
-        type: STAGE_TYPES.finalize,
-        task: { recordId: input.recordId, tilesetFilename, metadata: input.metadata },
-      },
-    ];
-    return plan.filter((stage): stage is StagePlan => stage !== false);
+    const plan: StagePlan[] = [{ type: STAGE_TYPES.validation, task: { recordId, metadataShapefilePath } }];
+    if (is3tz) {
+      plan.push({ type: STAGE_TYPES.extract3tz, task: { archivePath: modelPath, tempDir } });
+    }
+    plan.push({ type: STAGE_TYPES.createUploadTasks, task: { sourceDir, s3KeyPrefix: recordId } }, { type: STAGE_TYPES.uploadFiles });
+    if (is3tz) {
+      plan.push({ type: STAGE_TYPES.deleteExtracted3tz, task: { storageProvider: STORAGE_PROVIDERS.FS, paths: [tempDir] } });
+    }
+    plan.push(
+      { type: STAGE_TYPES.insertParts, task: { recordId, metadataShapefilePath } },
+      { type: STAGE_TYPES.finalize, task: { recordId, tilesetFilename, metadata } }
+    );
+    return plan;
   }
 
-  private async abortJob(jobId: Job['id']): Promise<boolean> {
+  private async abortJob(jobId: JobId): Promise<boolean> {
     const logContext = { ...this.logContext, function: this.abortJob.name };
     try {
       const { error } = await this.sdk.getApiClient().PUT('/v1/jobs/{jobId}/status', {
