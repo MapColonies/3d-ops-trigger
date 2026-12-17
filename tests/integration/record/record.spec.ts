@@ -222,6 +222,19 @@ describe('record', function () {
         expect(response.status).toBe(httpStatusCodes.INTERNAL_SERVER_ERROR);
       });
 
+      it('should return 500 and abort the job when Jobnik refuses the tasks', async function () {
+        mockLookupTables();
+        mockCatalogFind();
+        jobnik.reset([], { failTasks: true });
+
+        const response = await requestSender.createRecord({ requestBody: ingestionPayload });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.INTERNAL_SERVER_ERROR);
+        expect(jobnik.calls.job).toBeDefined();
+        expect(jobnik.calls.status).toBe('ABORTED');
+      });
+
       it('should return 500 when the catalog service is down', async function () {
         mockLookupTables();
         nock(catalogUrl).post('/metadata/find').reply(httpStatusCodes.SERVICE_UNAVAILABLE);

@@ -162,7 +162,7 @@ export interface operations {
           'application/json': components['schemas']['error'];
         };
       };
-      /** @description An external service (lookup-tables / catalog) or the tileset validator failed */
+      /** @description An internal or external service (lookup-tables / catalog / Jobnik) or the tileset validator failed */
       500: {
         headers: {
           [name: string]: unknown;
