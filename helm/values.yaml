@@ -99,6 +99,8 @@ env:
     url:
   extractable:
     url:
+  jobnik:
+    url:
 
 telemetry:
   logger:

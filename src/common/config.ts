@@ -19,6 +19,10 @@ interface ValidationConfig {
   intersectionPercentageLimit: number;
 }
 
+interface JobnikConfig {
+  url: string;
+}
+
 interface ExternalServicesConfig {
   catalogUrl: string;
   extractableUrl: string;
@@ -27,6 +31,7 @@ interface ExternalServicesConfig {
 
 type OpsTriggerConfigType = commonBoilerplateV3Type & {
   externalServices: ExternalServicesConfig;
+  jobnik: JobnikConfig;
   paths: PathsConfig;
   productReader: ProductReaderConfig;
   validation: ValidationConfig;
@@ -41,8 +46,15 @@ const opsTriggerConfigSchema = {
     { $ref: commonBoilerplateV3.$id },
     {
       type: 'object',
-      required: ['externalServices', 'paths', 'productReader', 'validation'],
+      required: ['externalServices', 'jobnik', 'paths', 'productReader', 'validation'],
       properties: {
+        jobnik: {
+          type: 'object',
+          required: ['url'],
+          properties: {
+            url: { type: 'string', minLength: 1 },
+          },
+        },
         paths: {
           type: 'object',
           required: ['basePath', 'pvPath'],
@@ -103,4 +115,4 @@ function getConfig(): ConfigType {
 }
 
 export { getConfig, initConfig };
-export type { ConfigType, LookupTablesConfig, ExternalServicesConfig, PathsConfig, ProductReaderConfig, ValidationConfig };
+export type { ConfigType, LookupTablesConfig, ExternalServicesConfig, JobnikConfig, PathsConfig, ProductReaderConfig, ValidationConfig };

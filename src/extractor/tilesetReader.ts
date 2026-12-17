@@ -5,23 +5,20 @@ import type { Logger } from '@map-colonies/js-logger';
 import { StatusCodes } from 'http-status-codes';
 import { inject, injectable } from 'tsyringe';
 import { TilesetError, TilesetSources, type TilesetSource } from '3d-tiles-tools';
-import {
-  AppError,
-  calculatePolygonFromTileset,
-  ERROR_BAD_FORMAT_TILESET,
-  ERROR_BOX_TILESET,
-  type LogContext,
-  type TileSetJson,
-} from '@map-colonies/3d-shared';
+import { AppError, type LogContext } from '@map-colonies/3d-shared';
 import { SERVICES } from '@common/constants';
 import {
   ARCHIVE_EXTENSION,
   ERROR_3TZ_INVALID,
   ERROR_3TZ_INVALID_PREFIX,
+  ERROR_BAD_FORMAT_TILESET,
+  ERROR_BOX_TILESET,
   ERROR_TILESET_INVALID,
   ERROR_TILESET_NOT_IN_ARCHIVE,
   TILESET_FILENAME,
 } from './constants';
+import type { TileSetJson } from './interfaces';
+import { calculatePolygonFromTileset } from './tilesetPolygon';
 
 @injectable()
 export class TilesetReader {
@@ -34,14 +31,12 @@ export class TilesetReader {
     };
   }
 
-  public async readModelPolygon(modelPath: string): Promise<Polygon> {
-    const logContext = { ...this.logContext, function: this.readModelPolygon.name };
-    this.logger.info({ msg: 'reading model polygon from tileset', logContext, modelPath });
-
-    const tileset = (await this.readTileset(modelPath)) as TileSetJson;
+  public calculateModelPolygon(tileset: unknown, modelPath: string): Polygon {
+    const logContext = { ...this.logContext, function: this.calculateModelPolygon.name };
+    this.logger.info({ msg: 'calculating model polygon from tileset', logContext, modelPath });
 
     try {
-      const modelPolygon = calculatePolygonFromTileset(tileset);
+      const modelPolygon = calculatePolygonFromTileset(tileset as TileSetJson);
       this.logger.info({ msg: 'model polygon extracted successfully', logContext, modelPath });
       return modelPolygon;
     } catch (err) {
