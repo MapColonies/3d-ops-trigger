@@ -2,10 +2,10 @@ import axios from 'axios';
 import { inject, injectable } from 'tsyringe';
 import type { Logger } from '@map-colonies/js-logger';
 import { StatusCodes } from 'http-status-codes';
-import { AppError, type LogContext } from '@map-colonies/3d-shared';
+import { AppError, type CatalogRecordResponse, type LogContext } from '@map-colonies/3d-shared';
 import { SERVICES } from '@common/constants';
 import type { ConfigType } from '@common/config';
-import type { CatalogRecord, FindRecordsPayload } from './interfaces';
+import type { FindRecordsPayload } from './interfaces';
 
 @injectable()
 export class CatalogClient {
@@ -23,11 +23,11 @@ export class CatalogClient {
     };
   }
 
-  public async findRecords(payload: FindRecordsPayload): Promise<CatalogRecord[]> {
+  public async findRecords(payload: FindRecordsPayload): Promise<CatalogRecordResponse[]> {
     const logContext = { ...this.logContext, function: this.findRecords.name };
     this.logger.debug({ msg: `Searching in catalog ${this.catalogUrl}/metadata/find`, logContext, payload });
     try {
-      const response = await axios.post<CatalogRecord[]>(`${this.catalogUrl}/metadata/find`, payload);
+      const response = await axios.post<CatalogRecordResponse[]>(`${this.catalogUrl}/metadata/find`, payload);
       if (response.status !== StatusCodes.OK.valueOf()) {
         this.logger.error({ msg: `Catalog returned unexpected status: ${response.status}`, logContext, payload });
         throw new AppError('catalog', StatusCodes.INTERNAL_SERVER_ERROR, 'Problem with catalog during findRecords', true);
