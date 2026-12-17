@@ -45,12 +45,11 @@ export class RecordManager {
     const files = await this.filesValidator.validateIngestionFiles(payload);
     await this.tilesetValidator.validate(files.modelPath);
     const tileset = await this.tilesetReader.readTileset(files.modelPath);
-    const assetVersion = this.tilesetValidator.validateAssetVersion(tileset, files.modelPath);
 
     const modelPolygon = this.tilesetReader.calculateModelPolygon(tileset, files.modelPath);
 
     const product = await this.productReader.read(files.product.shp);
-    this.tilesetValidator.validateProductTilesVersion(product.tilesVersion, assetVersion, files.modelPath);
+    this.tilesetValidator.validateProductTilesVersion(product.tilesVersion, tileset, files.modelPath);
     const part = await this.metadataExtractor.extract(files, product.productId);
 
     this.validator.validateFootprint(product.footprint, modelPolygon);
