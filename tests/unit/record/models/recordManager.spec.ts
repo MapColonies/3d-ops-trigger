@@ -62,7 +62,7 @@ describe('RecordManager', function () {
     tilesetReader = { readTileset: vi.fn().mockResolvedValue(tileset), calculateModelPolygon: vi.fn().mockReturnValue(modelPolygon) };
     tilesetValidator = {
       validate: vi.fn().mockResolvedValue(undefined),
-      validateAssetVersion: vi.fn().mockReturnValue('1.1'),
+      validateAssetVersion: vi.fn().mockReturnValue('1.0'),
       validateProductTilesVersion: vi.fn(),
     };
     manager = new RecordManager(
@@ -119,7 +119,7 @@ describe('RecordManager', function () {
       expect(tilesetValidator.validate).toHaveBeenCalledWith(files.modelPath);
       expect(tilesetReader.readTileset).toHaveBeenCalledExactlyOnceWith(files.modelPath);
       expect(tilesetValidator.validateAssetVersion).toHaveBeenCalledWith(tileset, files.modelPath);
-      expect(tilesetValidator.validateProductTilesVersion).toHaveBeenCalledWith('1.1', '1.1', files.modelPath);
+      expect(tilesetValidator.validateProductTilesVersion).toHaveBeenCalledWith('1.1', '1.0', files.modelPath);
       expect(tilesetReader.calculateModelPolygon).toHaveBeenCalledWith(tileset, files.modelPath);
       expect(validator.validateFootprint).toHaveBeenCalledWith(footprint, modelPolygon);
       expect(validator.validateIngestion).toHaveBeenCalledWith(payload, { productId: product.productId, productName: product.productName });
