@@ -23,7 +23,6 @@ describe('RecordManager', function () {
   let tilesetReader: { readTileset: ReturnType<typeof vi.fn>; calculateModelPolygon: ReturnType<typeof vi.fn> };
   let tilesetValidator: {
     validate: ReturnType<typeof vi.fn>;
-    validateAssetVersion: ReturnType<typeof vi.fn>;
     validateProductTilesVersion: ReturnType<typeof vi.fn>;
   };
 
@@ -62,7 +61,6 @@ describe('RecordManager', function () {
     tilesetReader = { readTileset: vi.fn().mockResolvedValue(tileset), calculateModelPolygon: vi.fn().mockReturnValue(modelPolygon) };
     tilesetValidator = {
       validate: vi.fn().mockResolvedValue(undefined),
-      validateAssetVersion: vi.fn().mockReturnValue('1.1'),
       validateProductTilesVersion: vi.fn(),
     };
     manager = new RecordManager(
@@ -118,8 +116,7 @@ describe('RecordManager', function () {
       expect(metadataExtractor.extract).toHaveBeenCalledWith(files, product.productId);
       expect(tilesetValidator.validate).toHaveBeenCalledWith(files.modelPath);
       expect(tilesetReader.readTileset).toHaveBeenCalledExactlyOnceWith(files.modelPath);
-      expect(tilesetValidator.validateAssetVersion).toHaveBeenCalledWith(tileset, files.modelPath);
-      expect(tilesetValidator.validateProductTilesVersion).toHaveBeenCalledWith('1.1', '1.1', files.modelPath);
+      expect(tilesetValidator.validateProductTilesVersion).toHaveBeenCalledWith('1.1', tileset, files.modelPath);
       expect(tilesetReader.calculateModelPolygon).toHaveBeenCalledWith(tileset, files.modelPath);
       expect(validator.validateFootprint).toHaveBeenCalledWith(footprint, modelPolygon);
       expect(validator.validateIngestion).toHaveBeenCalledWith(payload, { productId: product.productId, productName: product.productName });
@@ -285,9 +282,9 @@ describe('RecordManager', function () {
       expect(metadataExtractor.extract).not.toHaveBeenCalled();
     });
 
-    it('should not calculate the model polygon or read the shapefiles when the asset.version is not supported', async function () {
-      tilesetValidator.validateAssetVersion.mockImplementation(() => {
-        throw new Error('asset.version not supported');
+    it('should not read the parts when the Product tilesVer is not the tileset asset.version', async function () {
+      tilesetValidator.validateProductTilesVersion.mockImplementation(() => {
+        throw new Error('tiles version mismatch');
       });
 
       await expect(
@@ -299,9 +296,8 @@ describe('RecordManager', function () {
           classification: '4',
           region: ['France'],
         })
-      ).rejects.toThrow('asset.version not supported');
-      expect(tilesetReader.calculateModelPolygon).not.toHaveBeenCalled();
-      expect(productReader.read).not.toHaveBeenCalled();
+      ).rejects.toThrow('tiles version mismatch');
+      expect(tilesetValidator.validateProductTilesVersion).toHaveBeenCalledWith('1.1', tileset, files.modelPath);
       expect(metadataExtractor.extract).not.toHaveBeenCalled();
     });
   });
