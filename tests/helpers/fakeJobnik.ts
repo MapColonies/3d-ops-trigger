@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 
 const HTTP_OK = 200;
 const HTTP_CREATED = 201;
+const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 
 const readBody = async (req: IncomingMessage): Promise<unknown> => {
@@ -23,18 +24,24 @@ export interface JobnikCalls {
   job?: { name: string; data: Record<string, unknown> };
   stages: string[];
   tasks: { stageId: string; data: Record<string, unknown> }[];
+  status?: string;
+}
+
+export interface FakeJobnikOptions {
+  failTasks?: boolean;
 }
 
 export interface FakeJobnik {
   url: string;
   calls: JobnikCalls;
-  reset: (inFlightJobs?: unknown[]) => void;
+  reset: (inFlightJobs?: unknown[], options?: FakeJobnikOptions) => void;
   close: () => Promise<void>;
 }
 
 export const startFakeJobnik = async (): Promise<FakeJobnik> => {
   let calls: JobnikCalls = { stages: [], tasks: [] };
   let inFlight: unknown[] = [];
+  let failTasks = false;
   const stageTypes = new Map<string, string>();
 
   const server: Server = createServer((req, res) => {
@@ -64,6 +71,13 @@ export const startFakeJobnik = async (): Promise<FakeJobnik> => {
         const id = stageMatch[1] as string;
         return send(res, HTTP_OK, { id, type: stageTypes.get(id), status: 'CREATED' });
       }
+      if (req.method === 'PUT' && path === '/v1/jobs/job-1/status') {
+        calls.status = (body as { status: string }).status;
+        return send(res, HTTP_OK, {});
+      }
+      if (req.method === 'POST' && stageMatch?.[2] !== undefined && failTasks) {
+        return send(res, HTTP_BAD_REQUEST, { message: 'tasks refused' });
+      }
       if (req.method === 'POST' && stageMatch?.[2] !== undefined) {
         for (const task of body as { data: Record<string, unknown> }[]) {
           calls.tasks.push({ stageId: stageMatch[1] as string, data: task.data });
@@ -80,10 +94,11 @@ export const startFakeJobnik = async (): Promise<FakeJobnik> => {
   const fake: FakeJobnik = {
     url: `http://127.0.0.1:${port}`,
     calls,
-    reset: (inFlightJobs: unknown[] = []): void => {
+    reset: (inFlightJobs: unknown[] = [], options: FakeJobnikOptions = {}): void => {
       calls = { stages: [], tasks: [] };
       fake.calls = calls;
       inFlight = inFlightJobs;
+      failTasks = options.failTasks ?? false;
       stageTypes.clear();
     },
     close: async (): Promise<void> => new Promise((resolve) => server.close(() => resolve())),

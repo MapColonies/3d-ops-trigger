@@ -21,6 +21,8 @@ import type { JobResponse } from '../../record/models/recordManager';
 import type { IngestionJobInput, ProductKey, StagePlan } from './interfaces';
 import {
   ERROR_JOBNIK_CREATE_JOB,
+  ERROR_JOBNIK_JOB_ABORTED,
+  ERROR_JOBNIK_JOB_NOT_ABORTED,
   ERROR_JOBNIK_IN_FLIGHT_QUERY,
   IN_FLIGHT_JOB_STATUSES,
   JOBS_PAGE_SIZE,
@@ -107,8 +109,9 @@ export class JobnikClient {
       }
     } catch (err) {
       this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, jobId: job.id, recordId: input.recordId, err });
-      await this.abortJob(job.id);
-      throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, ERROR_JOBNIK_CREATE_JOB, false);
+      const aborted = await this.abortJob(job.id);
+      const outcome = aborted ? ERROR_JOBNIK_JOB_ABORTED : ERROR_JOBNIK_JOB_NOT_ABORTED;
+      throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, `${ERROR_JOBNIK_CREATE_JOB}, job ${job.id} ${outcome}`, false);
     }
 
     this.logger.info({ msg: 'ingestion job created', logContext, jobId: job.id, recordId: input.recordId, stages: plan.map((stage) => stage.type) });
@@ -136,18 +139,20 @@ export class JobnikClient {
     return plan.filter((stage): stage is StagePlan => stage !== false);
   }
 
-  private async abortJob(jobId: Job['id']): Promise<void> {
+  private async abortJob(jobId: Job['id']): Promise<boolean> {
     const logContext = { ...this.logContext, function: this.abortJob.name };
     try {
       const { error } = await this.sdk.getApiClient().PUT('/v1/jobs/{jobId}/status', {
         params: { path: { jobId } },
         body: { status: 'ABORTED' },
       });
-      if (error !== undefined) {
-        this.logger.error({ msg: 'failed aborting the partially created job', logContext, jobId, err: error });
+      if (error === undefined) {
+        return true;
       }
+      this.logger.error({ msg: 'failed aborting the partially created job', logContext, jobId, err: error });
     } catch (err) {
       this.logger.error({ msg: 'failed aborting the partially created job', logContext, jobId, err });
     }
+    return false;
   }
 }

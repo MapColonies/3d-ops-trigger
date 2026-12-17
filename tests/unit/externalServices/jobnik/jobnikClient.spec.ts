@@ -18,7 +18,13 @@ import type { z } from 'zod';
 import type { ConfigType } from '@src/common/config';
 import type { IngestionJobInput } from '@src/externalServices/jobnik/interfaces';
 import { JobnikClient } from '@src/externalServices/jobnik/jobnikClient';
-import { ERROR_JOBNIK_CREATE_JOB, ERROR_JOBNIK_IN_FLIGHT_QUERY, DEFAULT_TASK_MAX_ATTEMPTS } from '@src/externalServices/jobnik/constants';
+import {
+  ERROR_JOBNIK_CREATE_JOB,
+  ERROR_JOBNIK_IN_FLIGHT_QUERY,
+  ERROR_JOBNIK_JOB_ABORTED,
+  ERROR_JOBNIK_JOB_NOT_ABORTED,
+  DEFAULT_TASK_MAX_ATTEMPTS,
+} from '@src/externalServices/jobnik/constants';
 
 const sdkMock = vi.hoisted(() => ({
   createJob: vi.fn(),
@@ -242,7 +248,10 @@ describe('JobnikClient', function () {
       const error = await client.createIngestionJob(input('paris/data/tileset.json')).catch((err: unknown) => err);
 
       expect(error).toBeInstanceOf(AppError);
-      expect(error).toMatchObject({ status: StatusCodes.INTERNAL_SERVER_ERROR, message: ERROR_JOBNIK_CREATE_JOB });
+      expect(error).toMatchObject({
+        status: StatusCodes.INTERNAL_SERVER_ERROR,
+        message: `${ERROR_JOBNIK_CREATE_JOB}, job job-1 ${ERROR_JOBNIK_JOB_ABORTED}`,
+      });
       expect(sdkMock.PUT).toHaveBeenCalledWith('/v1/jobs/{jobId}/status', { params: { path: { jobId: 'job-1' } }, body: { status: 'ABORTED' } });
     });
 
@@ -251,7 +260,19 @@ describe('JobnikClient', function () {
       sdkMock.PUT.mockRejectedValueOnce(new Error('abort failed'));
       const client = await create();
 
-      await expect(client.createIngestionJob(input('paris/data/tileset.json'))).rejects.toThrow(ERROR_JOBNIK_CREATE_JOB);
+      await expect(client.createIngestionJob(input('paris/data/tileset.json'))).rejects.toThrow(
+        `${ERROR_JOBNIK_CREATE_JOB}, job job-1 ${ERROR_JOBNIK_JOB_NOT_ABORTED}`
+      );
+    });
+
+    it('should name the job that must be aborted by hand when Jobnik refuses the abort', async function () {
+      sdkMock.createStage.mockRejectedValueOnce(new Error('jobnik down'));
+      sdkMock.PUT.mockResolvedValueOnce({ error: { message: 'invalid status transition' } });
+      const client = await create();
+
+      await expect(client.createIngestionJob(input('paris/data/tileset.json'))).rejects.toThrow(
+        `${ERROR_JOBNIK_CREATE_JOB}, job job-1 ${ERROR_JOBNIK_JOB_NOT_ABORTED}`
+      );
     });
 
     it('should not abort when the job itself could not be created', async function () {
