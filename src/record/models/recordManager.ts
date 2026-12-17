@@ -42,7 +42,6 @@ export class RecordManager {
   public async createIngestion(payload: IngestionPayload): Promise<JobResponse> {
     const logContext = { ...this.logContext, function: this.createIngestion.name };
     this.logger.info({ msg: 'creating ingestion job', logContext, modelPath: payload.modelPath });
-    this.validator.validateModelFormatEnabled(payload.modelPath);
     const files = await this.filesValidator.validateIngestionFiles(payload);
     await this.tilesetValidator.validate(files.modelPath);
     const tileset = await this.tilesetReader.readTileset(files.modelPath);

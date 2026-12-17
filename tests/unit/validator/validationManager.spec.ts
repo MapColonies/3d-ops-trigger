@@ -6,7 +6,6 @@ import { bboxPolygon } from '@turf/turf';
 import type { FindRecordsPayload } from '@src/externalServices/catalog/interfaces';
 import {
   ValidationManager,
-  ERROR_3TZ_DISABLED,
   ERROR_JOB_IN_FLIGHT,
   ERROR_METADATA_PRODUCT_ID_UNIQUE,
   ERROR_METADATA_PRODUCT_NAME_UNIQUE,
@@ -25,10 +24,7 @@ const lookupStub = {
 
 const product = buildProductIdentity();
 const INTERSECTION_PERCENTAGE_LIMIT = 10;
-const configOf = (isExtractionEnabled: boolean): ConfigType =>
-  ({
-    get: vi.fn((key: string) => (key === 'jobnik.ingestion.stages.extraction.enabled' ? isExtractionEnabled : INTERSECTION_PERCENTAGE_LIMIT)),
-  }) as unknown as ConfigType;
+const config = { get: vi.fn(() => INTERSECTION_PERCENTAGE_LIMIT) } as unknown as ConfigType;
 const modelPolygon = bboxPolygon([2.33, 48.85, 2.35, 48.87]).geometry;
 
 describe('ValidationManager', function () {
@@ -37,8 +33,8 @@ describe('ValidationManager', function () {
   let findRecords: ReturnType<typeof vi.fn<(payload: FindRecordsPayload) => Promise<unknown[]>>>;
   let hasInFlightIngestionJob: ReturnType<typeof vi.fn>;
 
-  const create = async (isExtractionEnabled = false): Promise<ValidationManager> =>
-    new ValidationManager(configOf(isExtractionEnabled), await jsLogger({ enabled: false }), lookupStub, catalogStub, {
+  const create = async (): Promise<ValidationManager> =>
+    new ValidationManager(config, await jsLogger({ enabled: false }), lookupStub, catalogStub, {
       hasInFlightIngestionJob,
     } as unknown as JobnikClient);
 
@@ -54,22 +50,6 @@ describe('ValidationManager', function () {
 
     await expect(validator.validateIngestion(buildValidPayload(), product)).rejects.toThrow(ERROR_JOB_IN_FLIGHT);
     expect(hasInFlightIngestionJob).toHaveBeenCalledWith(product);
-  });
-
-  describe('validateModelFormatEnabled', function () {
-    it('should reject a .3tz model when extraction is disabled', function () {
-      expect(() => validator.validateModelFormatEnabled('\\\\share\\paris\\data\\model.3TZ')).toThrow(ERROR_3TZ_DISABLED);
-    });
-
-    it('should accept a .3tz model when extraction is enabled', async function () {
-      const enabled = await create(true);
-
-      expect(() => enabled.validateModelFormatEnabled('\\\\share\\paris\\data\\model.3tz')).not.toThrow();
-    });
-
-    it('should accept a tileset.json when extraction is disabled', function () {
-      expect(() => validator.validateModelFormatEnabled('\\\\share\\paris\\data\\tileset.json')).not.toThrow();
-    });
   });
 
   it('should pass fully valid form fields and a unique product', async function () {

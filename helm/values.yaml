@@ -101,10 +101,6 @@ env:
     url:
   jobnik:
     url:
-    ingestion:
-      stages:
-        extraction:
-          enabled:
 
 telemetry:
   logger:
