@@ -13,7 +13,7 @@ const WGS84_DATUM_PATTERN = /DATUM\[\s*"(D_)?WGS[\s_]?(19)?84"/i;
 
 export const DATA_FOLDER = 'data';
 export const SHAPE_FOLDER = 'shape';
-export const SHAPEFILE_SIDECAR_EXTENSIONS = ['.shp', '.shx', '.dbf', '.prj', '.cpg'] as const;
+export const SHAPEFILE_SIDECAR_EXTENSIONS = ['.shx', '.dbf', '.prj', '.cpg'] as const;
 
 export const ERROR_PATH_OUTSIDE_BASE = "path isn't in the agreed folder (base path)";
 export const ERROR_MODEL_FORMAT = 'modelPath must point to a tileset.json (.json) or a .3tz file';
@@ -42,7 +42,7 @@ export class FilesValidator {
     };
   }
 
-  public resolveIngestionFiles(payload: Pick<Ingestion3DPayload, 'modelPath' | 'productShapefilePath' | 'metadataShapefilePath'>): IngestionFiles {
+  public resolveIngestionFiles(payload: Ingestion3DPayload): IngestionFiles {
     const modelPath = this.toMountedPath(payload.modelPath, 'modelPath');
     const productShapefilePath = this.toMountedPath(payload.productShapefilePath, 'productShapefilePath');
     const metadataShapefilePath = this.toMountedPath(payload.metadataShapefilePath, 'metadataShapefilePath');
@@ -125,9 +125,12 @@ export class FilesValidator {
     const shpExtension = extname(shpPath);
     const base = shpPath.slice(0, -shpExtension.length);
     const isUpperCase = shpExtension === shpExtension.toUpperCase();
-    const [shx, dbf, prj, cpg] = SHAPEFILE_SIDECAR_EXTENSIONS.slice(1).map(
-      (extension) => `${base}${isUpperCase ? extension.toUpperCase() : extension}`
-    ) as [string, string, string, string];
+    const [shx, dbf, prj, cpg] = SHAPEFILE_SIDECAR_EXTENSIONS.map((extension) => `${base}${isUpperCase ? extension.toUpperCase() : extension}`) as [
+      string,
+      string,
+      string,
+      string,
+    ];
     return { shp: shpPath, shx, dbf, prj, cpg };
   }
 
