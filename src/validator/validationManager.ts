@@ -39,20 +39,24 @@ export class ValidationManager {
     };
   }
 
-  public async validateIngestion(payload: Record<string, unknown>, product: ProductIdentity): Promise<Ingestion3DPayload> {
-    const logContext = { ...this.logContext, function: this.validateIngestion.name };
-    this.logger.info({ msg: 'ingestion validation start', logContext });
-
+  public parseIngestionPayload(payload: Record<string, unknown>): Ingestion3DPayload {
+    const logContext = { ...this.logContext, function: this.parseIngestionPayload.name };
     const parsed = ingestion3DPayloadSchema.safeParse(payload);
     if (!parsed.success) {
       const message = this.formatIssues(parsed.error);
       this.logger.error({ msg: 'metadata schema validation failed', logContext, issues: message });
       throw new AppError('badRequest', StatusCodes.BAD_REQUEST, message, true);
     }
+    return parsed.data;
+  }
+
+  public async validateIngestion(request: Ingestion3DPayload, product: ProductIdentity): Promise<boolean> {
+    const logContext = { ...this.logContext, function: this.validateIngestion.name };
+    this.logger.info({ msg: 'ingestion validation start', logContext });
 
     const results = await Promise.allSettled([
-      this.validateClassification(parsed.data.classification),
-      this.validateRegion(parsed.data.region),
+      this.validateClassification(request.classification),
+      this.validateRegion(request.region),
       this.validateProductIdUnique(product.productId),
       this.validateProductNameUnique(product.productName),
       this.validateNoInFlightJob(product),
@@ -61,10 +65,10 @@ export class ValidationManager {
     if (failure) {
       throw failure.reason as Error;
     }
-    return parsed.data;
+    return true;
   }
 
-  public validateFootprint(footprint: Polygon | MultiPolygon, modelPolygon: Polygon): void {
+  public validateFootprint(footprint: Polygon | MultiPolygon, modelPolygon: Polygon): boolean {
     const logContext = { ...this.logContext, function: this.validateFootprint.name };
     const coverage = this.calculateCoverage(footprint, modelPolygon);
     this.logger.debug({
@@ -90,6 +94,7 @@ export class ValidationManager {
       });
       throw new AppError('badRequest', StatusCodes.BAD_REQUEST, message, true);
     }
+    return true;
   }
 
   private calculateCoverage(footprint: Polygon | MultiPolygon, modelPolygon: Polygon): number | null {

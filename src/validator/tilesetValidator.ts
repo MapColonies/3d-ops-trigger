@@ -22,7 +22,7 @@ export class TilesetValidator {
     };
   }
 
-  public async validate(modelPath: string): Promise<void> {
+  public async validate(modelPath: string): Promise<boolean> {
     const logContext = { ...this.logContext, function: this.validate.name };
     this.logger.info({ msg: 'validating tileset with 3d-tiles-validator', logContext, modelPath });
 
@@ -50,9 +50,10 @@ export class TilesetValidator {
     }
 
     this.logger.info({ msg: 'tileset validated successfully', logContext, modelPath });
+    return true;
   }
 
-  public validateProductTilesVersion(productTilesVersion: string, tileset: unknown, modelPath: string): void {
+  public validateProductTilesVersion(productTilesVersion: string, tileset: unknown, modelPath: string): boolean {
     const logContext = { ...this.logContext, function: this.validateProductTilesVersion.name };
     const assetVersion = (tileset as { asset?: { version?: unknown } } | null)?.asset?.version;
     if (assetVersion !== productTilesVersion) {
@@ -65,6 +66,7 @@ export class TilesetValidator {
         },
       ]);
     }
+    return true;
   }
 
   private isMissingFile(err: unknown): boolean {

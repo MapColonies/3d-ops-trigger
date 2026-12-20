@@ -41,11 +41,13 @@ export class RecordManager {
 
   public async createIngestion(payload: IngestionPayload): Promise<JobResponse> {
     const logContext = { ...this.logContext, function: this.createIngestion.name };
-    this.logger.info({ msg: 'creating ingestion job', logContext, modelPath: payload.modelPath });
-    const files = await this.filesValidator.validateIngestionFiles(payload);
+    const recordId = randomUUID();
+    this.logger.info({ msg: 'creating ingestion job', logContext, payload, recordId });
+
+    const files = this.filesValidator.resolveIngestionFiles(payload);
+    await this.filesValidator.validateIngestionFiles(files);
     await this.tilesetValidator.validate(files.modelPath);
     const tileset = await this.tilesetReader.readTileset(files.modelPath);
-
     const modelPolygon = this.tilesetReader.calculateModelPolygon(tileset, files.modelPath);
 
     const product = await this.productReader.read(files.product.shp);
@@ -53,13 +55,16 @@ export class RecordManager {
     const part = await this.metadataExtractor.extract(files, product.productId);
 
     this.validator.validateFootprint(product.footprint, modelPolygon);
-    const request = await this.validator.validateIngestion(payload, { productId: product.productId, productName: product.productName });
+    const request = this.validator.parseIngestionPayload(payload);
+    await this.validator.validateIngestion(request, { productId: product.productId, productName: product.productName });
+
+    const metadata = toJobRecordMetadata(request, product, { countries: part.countries });
 
     return this.jobnikClient.createIngestionJob({
-      recordId: randomUUID(),
+      recordId,
       modelPath: files.relativePaths.modelPath,
       metadataShapefilePath: files.relativePaths.metadataShapefilePath,
-      metadata: toJobRecordMetadata(request, product, { countries: part.countries }),
+      metadata,
     });
   }
 

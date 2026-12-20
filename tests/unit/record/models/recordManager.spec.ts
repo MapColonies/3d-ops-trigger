@@ -12,11 +12,12 @@ import type { JobnikClient } from '@src/externalServices/jobnik/jobnikClient';
 describe('RecordManager', function () {
   let manager: RecordManager;
   let validator: {
+    parseIngestionPayload: ReturnType<typeof vi.fn>;
     validateIngestion: ReturnType<typeof vi.fn>;
     validateFootprint: ReturnType<typeof vi.fn>;
   };
   let jobnikClient: { createIngestionJob: ReturnType<typeof vi.fn> };
-  let filesValidator: { validateIngestionFiles: ReturnType<typeof vi.fn> };
+  let filesValidator: { resolveIngestionFiles: ReturnType<typeof vi.fn>; validateIngestionFiles: ReturnType<typeof vi.fn> };
   let metadataExtractor: { extract: ReturnType<typeof vi.fn> };
   let productReader: { read: ReturnType<typeof vi.fn> };
   let tilesetReader: { readTileset: ReturnType<typeof vi.fn>; calculateModelPolygon: ReturnType<typeof vi.fn> };
@@ -49,17 +50,18 @@ describe('RecordManager', function () {
 
   beforeEach(async function () {
     validator = {
-      validateIngestion: vi.fn(async (request: unknown) => Promise.resolve(request)),
-      validateFootprint: vi.fn(),
+      parseIngestionPayload: vi.fn((payload: unknown) => payload),
+      validateIngestion: vi.fn().mockResolvedValue(true),
+      validateFootprint: vi.fn().mockReturnValue(true),
     };
     jobnikClient = { createIngestionJob: vi.fn().mockResolvedValue(jobResponse) };
-    filesValidator = { validateIngestionFiles: vi.fn().mockResolvedValue(files) };
+    filesValidator = { resolveIngestionFiles: vi.fn().mockReturnValue(files), validateIngestionFiles: vi.fn().mockResolvedValue(true) };
     metadataExtractor = { extract: vi.fn().mockResolvedValue(part) };
     productReader = { read: vi.fn().mockResolvedValue({ ...product, footprint }) };
     tilesetReader = { readTileset: vi.fn().mockResolvedValue(tileset), calculateModelPolygon: vi.fn().mockReturnValue(modelPolygon) };
     tilesetValidator = {
-      validate: vi.fn().mockResolvedValue(undefined),
-      validateProductTilesVersion: vi.fn(),
+      validate: vi.fn().mockResolvedValue(true),
+      validateProductTilesVersion: vi.fn().mockReturnValue(true),
     };
     manager = new RecordManager(
       await jsLogger({ enabled: false }),
@@ -108,7 +110,8 @@ describe('RecordManager', function () {
           region: ['France', 'Germany'],
         }) as unknown,
       });
-      expect(filesValidator.validateIngestionFiles).toHaveBeenCalledWith(payload);
+      expect(filesValidator.resolveIngestionFiles).toHaveBeenCalledWith(payload);
+      expect(filesValidator.validateIngestionFiles).toHaveBeenCalledWith(files);
       expect(productReader.read).toHaveBeenCalledWith(files.product.shp);
       expect(metadataExtractor.extract).toHaveBeenCalledWith(files, product.productId);
       expect(tilesetValidator.validate).toHaveBeenCalledWith(files.modelPath);
@@ -116,10 +119,11 @@ describe('RecordManager', function () {
       expect(tilesetValidator.validateProductTilesVersion).toHaveBeenCalledWith('1.1', tileset, files.modelPath);
       expect(tilesetReader.calculateModelPolygon).toHaveBeenCalledWith(tileset, files.modelPath);
       expect(validator.validateFootprint).toHaveBeenCalledWith(footprint, modelPolygon);
+      expect(validator.parseIngestionPayload).toHaveBeenCalledWith(payload);
       expect(validator.validateIngestion).toHaveBeenCalledWith(payload, { productId: product.productId, productName: product.productName });
     });
 
-    it('should build the job record from the request as the validator returns it', async function () {
+    it('should build the job record from the request as the parser returns it', async function () {
       const payload: IngestionPayload = {
         modelPath: 'paris/data/tileset.json',
         productShapefilePath: 'paris/shape/Product.shp',
@@ -128,7 +132,7 @@ describe('RecordManager', function () {
         classification: '4',
         region: ['France'],
       };
-      validator.validateIngestion.mockResolvedValue({ ...payload, keywords: 'parsed' });
+      validator.parseIngestionPayload.mockReturnValue({ ...payload, keywords: 'parsed' });
 
       await manager.createIngestion(payload);
 
@@ -278,6 +282,8 @@ describe('RecordManager', function () {
       ).rejects.toThrow('tiles version mismatch');
       expect(tilesetValidator.validateProductTilesVersion).toHaveBeenCalledWith('1.1', tileset, files.modelPath);
       expect(metadataExtractor.extract).not.toHaveBeenCalled();
+      expect(validator.validateIngestion).not.toHaveBeenCalled();
+      expect(jobnikClient.createIngestionJob).not.toHaveBeenCalled();
     });
   });
 
