@@ -10,6 +10,7 @@ import { getApp } from '@src/app';
 import { SERVICES } from '@common/constants';
 import { getConfig, initConfig, type LookupTablesConfig } from '@src/common/config';
 import type { IngestionPayload } from '@src/record/models/recordManager';
+import { ERROR_JOB_IN_FLIGHT } from '@src/validator/validationManager';
 import { startFakeJobnik, type FakeJobnik } from '@tests/helpers/fakeJobnik';
 
 const ingestionPayload: IngestionPayload = {
@@ -218,6 +219,7 @@ describe('record', function () {
 
         expect(response).toSatisfyApiSpec();
         expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+        expect(response.body).toHaveProperty('message', ERROR_JOB_IN_FLIGHT);
         expect(jobnik.calls.job).toBeUndefined();
       });
     });
