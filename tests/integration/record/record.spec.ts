@@ -220,6 +220,7 @@ describe('record', function () {
         expect(response).toSatisfyApiSpec();
         expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
         expect(response.body).toHaveProperty('message', ERROR_JOB_IN_FLIGHT);
+        expect(response.body).toHaveProperty('message', ERROR_JOB_IN_FLIGHT);
         expect(jobnik.calls.job).toBeUndefined();
       });
     });
