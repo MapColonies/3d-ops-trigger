@@ -58,7 +58,7 @@ describe('TilesetValidator', function () {
   });
 
   it.each(['tileset.json', 'model.3tz'])('should accept the fixture %s', async function (fileName) {
-    await expect(validator.validate(join(FIXTURE_DATA, fileName))).resolves.toBeUndefined();
+    await expect(validator.validate(join(FIXTURE_DATA, fileName))).resolves.toBe(true);
   });
 
   it('should not read the tileset itself when the validator finds no errors', async function () {
@@ -81,7 +81,7 @@ describe('TilesetValidator', function () {
     const warn = vi.spyOn(logger, 'warn');
     const path = await write('tileset.json', JSON.stringify({ ...validTileset, asset: { version: '2.0' } }));
 
-    await expect(validator.validate(path)).resolves.toBeUndefined();
+    await expect(validator.validate(path)).resolves.toBe(true);
     expect(warn).toHaveBeenCalledWith(expect.objectContaining({ warnings: [expect.objectContaining({ type: 'ASSET_VERSION_UNKNOWN' })] }));
   });
 
@@ -144,30 +144,27 @@ describe('TilesetValidator', function () {
   });
 
   describe('validateProductTilesVersion', function () {
-    it('should accept a Product tilesVer equal to the tileset asset.version', function () {
-      expect(() => validator.validateProductTilesVersion('1.1', '1.1', 'tileset.json')).not.toThrow();
+    it.each(['1.0', '1.1', '1.2', '1.0.0', '2.0', '10.3'])(
+      'should return true for a Product tilesVer equal to the asset.version %s',
+      function (version) {
+        expect(validator.validateProductTilesVersion(version, { asset: { version } }, 'tileset.json')).toBe(true);
+      }
+    );
+
+    it('should compare the asset.version trimmed', function () {
+      expect(validator.validateProductTilesVersion('1.1', { asset: { version: ' 1.1 ' } }, 'tileset.json')).toBe(true);
     });
 
     it.each([
       ['1.0', '1.1'],
       ['1.0', '1.0.0'],
     ])('should reject the Product tilesVer %s with the tileset asset.version %s as a 400', function (productVersion, assetVersion) {
-      const check = (): void => validator.validateProductTilesVersion(productVersion, assetVersion, 'tileset.json');
+      const check = (): boolean => validator.validateProductTilesVersion(productVersion, { asset: { version: assetVersion } }, 'tileset.json');
 
       expect(check).toThrow(AppError);
       expect(check).toThrow(
         `the Product tilesVer must be the tileset asset.version, received tilesVer ${productVersion} and asset.version ${assetVersion}`
       );
-    });
-  });
-
-  describe('validateAssetVersion', function () {
-    it.each(['1.0', '1.1', '1.2', '1.0.0', '2.0', '10.3'])('should accept asset.version %s', function (version) {
-      expect(validator.validateAssetVersion({ asset: { version } }, 'tileset.json')).toBe(version);
-    });
-
-    it('should return the asset.version trimmed', function () {
-      expect(validator.validateAssetVersion({ asset: { version: ' 1.1 ' } }, 'tileset.json')).toBe('1.1');
     });
 
     it.each([
@@ -179,7 +176,7 @@ describe('TilesetValidator', function () {
       ['not a string', 1, '1'],
       ['missing', undefined, 'nothing'],
     ])('should reject with 400 an asset.version that is %s and report the received value', function (_case, version, received) {
-      const check = (): string => validator.validateAssetVersion({ asset: { version } }, join(folder, 'tileset.json'));
+      const check = (): boolean => validator.validateProductTilesVersion('1.0', { asset: { version } }, join(folder, 'tileset.json'));
 
       expect(check).toThrow(AppError);
       expect(check).toThrow(expect.objectContaining({ status: StatusCodes.BAD_REQUEST }));
@@ -192,7 +189,7 @@ describe('TilesetValidator', function () {
       const archive = await writeArchive([['tileset.json', JSON.stringify({ ...validTileset, asset: { version: '0.0' } })]]);
       const tileset = await reader.readTileset(archive);
 
-      expect(() => validator.validateAssetVersion(tileset, archive)).toThrow(
+      expect(() => validator.validateProductTilesVersion('1.0', tileset, archive)).toThrow(
         `${ERROR_TILESET_VALIDATION_FAILED} for model.3tz: ASSET_VERSION_UNSUPPORTED: ${ERROR_TILESET_ASSET_VERSION}, received "0.0" (at /asset/version)`
       );
     });

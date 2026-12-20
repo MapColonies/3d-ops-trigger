@@ -33,7 +33,7 @@ export class TilesetValidator {
     };
   }
 
-  public async validate(modelPath: string): Promise<void> {
+  public async validate(modelPath: string): Promise<boolean> {
     const logContext = { ...this.logContext, function: this.validate.name };
     this.logger.info({ msg: 'validating tileset with 3d-tiles-validator', logContext, modelPath });
 
@@ -61,29 +61,26 @@ export class TilesetValidator {
     }
 
     this.logger.info({ msg: 'tileset validated successfully', logContext, modelPath });
+    return true;
   }
 
-  public validateAssetVersion(tileset: unknown, modelPath: string): string {
-    const logContext = { ...this.logContext, function: this.validateAssetVersion.name };
+  public validateProductTilesVersion(productTilesVersion: string, tileset: unknown, modelPath: string): boolean {
+    const logContext = { ...this.logContext, function: this.validateProductTilesVersion.name };
     const version = this.versionOf(tileset);
-    const result = tilesVersionSchema.safeParse(version);
-    if (!result.success) {
+    const assetVersion = tilesVersionSchema.safeParse(version);
+    if (!assetVersion.success) {
       this.reject(logContext, modelPath, [this.toVersionIssue(version)]);
     }
-    return result.data;
-  }
-
-  public validateProductTilesVersion(productTilesVersion: string, assetVersion: string, modelPath: string): void {
-    const logContext = { ...this.logContext, function: this.validateProductTilesVersion.name };
-    if (productTilesVersion !== assetVersion) {
+    if (productTilesVersion !== assetVersion.data) {
       this.reject(logContext, modelPath, [
         {
           type: TILES_VERSION_MISMATCH,
-          message: `${ERROR_TILES_VERSION_MISMATCH}, received tilesVer ${productTilesVersion} and asset.version ${assetVersion}`,
+          message: `${ERROR_TILES_VERSION_MISMATCH}, received tilesVer ${productTilesVersion} and asset.version ${assetVersion.data}`,
           path: ASSET_VERSION_PATH,
         },
       ]);
     }
+    return true;
   }
 
   private async legacyVersionIssues(modelPath: string, specErrors: IssueDetails[]): Promise<IssueDetails[]> {
