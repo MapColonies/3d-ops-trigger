@@ -81,14 +81,11 @@ export class JobnikClient {
     const logContext = { ...this.logContext, function: this.createIngestionJob.name };
     const plan = this.planIngestionStages(input);
     const producer = this.sdk.getProducer();
+    const jobData: JobData3D = { recordId: input.recordId, productId: input.metadata.productId, productName: input.metadata.productName };
 
     let job: Job;
     try {
-      job = await producer.createJob({
-        name: JOB_TYPES.ingestion,
-        data: { recordId: input.recordId, productId: input.metadata.productId, productName: input.metadata.productName },
-        userMetadata: {},
-      });
+      job = await producer.createJob({ name: JOB_TYPES.ingestion, data: jobData, userMetadata: {} });
     } catch (err) {
       this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, recordId: input.recordId, err });
       throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, ERROR_JOBNIK_CREATE_JOB, false);

@@ -1,10 +1,9 @@
-import type { InsertRecordTask, JobData3D, Stages3D, StageType3D, ValidateShapefilesTask } from '@map-colonies/3d-shared';
+import type { JobData3D, JobRecordMetadata, Stages3D, StageType3D, ValidateShapefilesTask } from '@map-colonies/3d-shared';
 
-export type IngestionJobInput = Pick<JobData3D, 'recordId'> &
-  Pick<ValidateShapefilesTask, 'metadataShapefilePath'> &
-  Pick<InsertRecordTask, 'metadata'> & {
-    modelPath: string;
-  };
+export type IngestionJobInput = ValidateShapefilesTask & {
+  modelPath: string;
+  metadata: JobRecordMetadata;
+};
 
 export type StagePlan = {
   [Type in StageType3D]: { type: Type; task?: Stages3D[Type]['task']['data'] };
