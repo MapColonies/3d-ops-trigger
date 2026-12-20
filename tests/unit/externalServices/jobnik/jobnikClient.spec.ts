@@ -13,11 +13,13 @@ import {
   jobDataSchema,
   planUploadTaskSchema,
   validateShapefilesTaskSchema,
+  type JobRecordMetadata,
 } from '@map-colonies/3d-shared';
 import type { z } from 'zod';
 import type { ConfigType } from '@src/common/config';
-import type { IngestionJobInput } from '@src/externalServices/jobnik/interfaces';
 import { JobnikClient } from '@src/externalServices/jobnik/jobnikClient';
+import type { RelativePaths } from '@src/validator/interfaces';
+import { buildProductRow } from '@tests/helpers/metadata';
 import {
   ERROR_JOBNIK_CREATE_JOB,
   ERROR_JOBNIK_IN_FLIGHT_QUERY,
@@ -54,43 +56,42 @@ const TASK_SCHEMAS: Partial<Record<string, z.ZodTypeAny>> = {
 
 const recordId = '0b2f7f8e-4c8e-4f7c-9a52-6a1f3c2d9e10';
 
-const input = (modelPath: string): IngestionJobInput => ({
-  recordId,
-  modelPath,
-  metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
-  metadata: {
-    productId: 'P_1',
-    productName: 'paris',
-    productType: '3DPhotoRealistic',
-    classification: '4',
-    srsId: '4326',
-    srsName: 'WGS84GEO',
-    producerName: 'ACME',
-    productionSystem: 'sys',
-    productionSystemVersion: '1',
-    tilesVersion: '1.0',
-    productionTimeUTC: '2025-07-10T00:00:00.000Z',
-    imagingTimeBeginUTC: '2025-07-06T00:00:00.000Z',
-    imagingTimeEndUTC: '2025-07-08T00:00:00.000Z',
-    minResolutionMeter: 0.5,
-    maxResolutionMeter: 1,
-    maxAbsoluteAccuracyCEP90: 2.5,
-    maxAbsoluteAccuracyLEP90: 3,
-    sensors: ['UAV'],
-    footprint: {
-      type: 'Polygon',
-      coordinates: [
-        [
-          [2.33, 48.85],
-          [2.35, 48.85],
-          [2.35, 48.87],
-          [2.33, 48.85],
-        ],
+const metadataShapefilePath = 'paris/shape/ShapeMetadata.shp';
+
+const metadata: JobRecordMetadata = {
+  productId: 'P_1',
+  productName: 'paris',
+  productType: '3DPhotoRealistic',
+  classification: '4',
+  srsId: '4326',
+  srsName: 'WGS84GEO',
+  producerName: 'ACME',
+  productionSystem: 'sys',
+  productionSystemVersion: '1',
+  tilesVersion: '1.0',
+  productionTimeUTC: '2025-07-10T00:00:00.000Z',
+  imagingTimeBeginUTC: '2025-07-06T00:00:00.000Z',
+  imagingTimeEndUTC: '2025-07-08T00:00:00.000Z',
+  minResolutionMeter: 0.5,
+  maxResolutionMeter: 1,
+  maxAbsoluteAccuracyCEP90: 2.5,
+  maxAbsoluteAccuracyLEP90: 3,
+  sensors: ['UAV'],
+  footprint: {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [2.33, 48.85],
+        [2.35, 48.85],
+        [2.35, 48.87],
+        [2.33, 48.85],
       ],
-    },
-    region: ['France'],
+    ],
   },
-});
+  region: ['France'],
+};
+
+const pathsOf = (modelPath: string): RelativePaths => ({ modelPath, metadataShapefilePath });
 
 const config = { get: vi.fn().mockReturnValue('http://jobnik') } as unknown as ConfigType;
 
@@ -120,7 +121,7 @@ describe('JobnikClient', function () {
     it('should create the five stages of a tileset folder in order', async function () {
       const client = await create();
 
-      const result = await client.createIngestionJob(input('paris/data/tileset.json'));
+      const result = await client.createIngestionJob(recordId, pathsOf('paris/data/tileset.json'), metadata);
 
       expect(result).toEqual({ jobId: 'job-1', status: 'PENDING' });
       expect(createdStageTypes()).toEqual([
@@ -135,7 +136,7 @@ describe('JobnikClient', function () {
     it('should create the validation task with one attempt and every other task with the default attempts', async function () {
       const client = await create();
 
-      await client.createIngestionJob(input('paris/data/model.3tz'));
+      await client.createIngestionJob(recordId, pathsOf('paris/data/model.3tz'), metadata);
 
       expect(taskMaxAttempts()).toEqual({
         [STAGE_TYPES.validation]: 1,
@@ -150,7 +151,7 @@ describe('JobnikClient', function () {
     it('should create the job with the model and product identity', async function () {
       const client = await create();
 
-      await client.createIngestionJob(input('paris/data/tileset.json'));
+      await client.createIngestionJob(recordId, pathsOf('paris/data/tileset.json'), metadata);
 
       const job = sdkMock.createJob.mock.calls[0]?.[0] as { name: string; data: unknown };
 
@@ -161,7 +162,7 @@ describe('JobnikClient', function () {
     it('should create every stage before any task, and the tasks from the last stage to the first', async function () {
       const client = await create();
 
-      await client.createIngestionJob(input('paris/data/model.3tz'));
+      await client.createIngestionJob(recordId, pathsOf('paris/data/model.3tz'), metadata);
 
       const lastStageCall = Math.max(...sdkMock.createStage.mock.invocationCallOrder);
       const firstTaskCall = Math.min(...sdkMock.createTasks.mock.invocationCallOrder);
@@ -181,7 +182,7 @@ describe('JobnikClient', function () {
     it('should create the seven stages of a 3tz in order', async function () {
       const client = await create();
 
-      await client.createIngestionJob(input('paris/data/model.3tz'));
+      await client.createIngestionJob(recordId, pathsOf('paris/data/model.3tz'), metadata);
 
       expect(createdStageTypes()).toEqual([
         STAGE_TYPES.validation,
@@ -197,7 +198,7 @@ describe('JobnikClient', function () {
     it('should create task data that matches the shared task schema of every stage', async function () {
       const client = await create();
 
-      await client.createIngestionJob(input('paris/data/model.3tz'));
+      await client.createIngestionJob(recordId, pathsOf('paris/data/model.3tz'), metadata);
 
       const results = taskCalls().map(({ type, data }) => ({ type, valid: TASK_SCHEMAS[type]?.safeParse(data).success }));
 
@@ -207,7 +208,7 @@ describe('JobnikClient', function () {
     it('should upload the folder of a tileset and keep its file name', async function () {
       const client = await create();
 
-      await client.createIngestionJob(input('paris/data/nested/root.json'));
+      await client.createIngestionJob(recordId, pathsOf('paris/data/nested/root.json'), metadata);
 
       expect(taskOf(STAGE_TYPES.createUploadTasks)).toEqual({ sourceDir: 'paris/data/nested', s3KeyPrefix: recordId });
       expect(taskOf(STAGE_TYPES.finalize)).toMatchObject({ recordId, tilesetFilename: 'root.json' });
@@ -215,17 +216,15 @@ describe('JobnikClient', function () {
 
     it('should key insert-parts by the record id', async function () {
       const client = await create();
-      const ingestion = input('paris/data/tileset.json');
+      await client.createIngestionJob(recordId, pathsOf('paris/data/tileset.json'), metadata);
 
-      await client.createIngestionJob(ingestion);
-
-      expect(taskOf(STAGE_TYPES.insertParts)).toEqual({ recordId: ingestion.recordId, metadataShapefilePath: ingestion.metadataShapefilePath });
+      expect(taskOf(STAGE_TYPES.insertParts)).toEqual({ recordId, metadataShapefilePath });
     });
 
     it('should extract a 3tz into a temp folder named by the record id, upload it and delete it', async function () {
       const client = await create();
 
-      await client.createIngestionJob(input('paris/data/model.3tz'));
+      await client.createIngestionJob(recordId, pathsOf('paris/data/model.3tz'), metadata);
 
       expect(taskOf(STAGE_TYPES.extract3tz)).toEqual({ archivePath: 'paris/data/model.3tz', tempDir: recordId });
       expect(taskOf(STAGE_TYPES.createUploadTasks)).toEqual({ sourceDir: recordId, s3KeyPrefix: recordId });
@@ -236,7 +235,7 @@ describe('JobnikClient', function () {
     it('should not create a task for the upload-files stage', async function () {
       const client = await create();
 
-      await client.createIngestionJob(input('paris/data/tileset.json'));
+      await client.createIngestionJob(recordId, pathsOf('paris/data/tileset.json'), metadata);
 
       expect(taskOf(STAGE_TYPES.uploadFiles)).toBeUndefined();
     });
@@ -245,7 +244,7 @@ describe('JobnikClient', function () {
       sdkMock.createTasks.mockRejectedValueOnce(new Error('jobnik down'));
       const client = await create();
 
-      const error = await client.createIngestionJob(input('paris/data/tileset.json')).catch((err: unknown) => err);
+      const error = await client.createIngestionJob(recordId, pathsOf('paris/data/tileset.json'), metadata).catch((err: unknown) => err);
 
       expect(error).toBeInstanceOf(AppError);
       expect(error).toMatchObject({
@@ -260,7 +259,7 @@ describe('JobnikClient', function () {
       sdkMock.PUT.mockRejectedValueOnce(new Error('abort failed'));
       const client = await create();
 
-      await expect(client.createIngestionJob(input('paris/data/tileset.json'))).rejects.toThrow(
+      await expect(client.createIngestionJob(recordId, pathsOf('paris/data/tileset.json'), metadata)).rejects.toThrow(
         `${ERROR_JOBNIK_CREATE_JOB}, job job-1 ${ERROR_JOBNIK_JOB_NOT_ABORTED}`
       );
     });
@@ -270,7 +269,7 @@ describe('JobnikClient', function () {
       sdkMock.PUT.mockResolvedValueOnce({ error: { message: 'invalid status transition' } });
       const client = await create();
 
-      await expect(client.createIngestionJob(input('paris/data/tileset.json'))).rejects.toThrow(
+      await expect(client.createIngestionJob(recordId, pathsOf('paris/data/tileset.json'), metadata)).rejects.toThrow(
         `${ERROR_JOBNIK_CREATE_JOB}, job job-1 ${ERROR_JOBNIK_JOB_NOT_ABORTED}`
       );
     });
@@ -279,25 +278,25 @@ describe('JobnikClient', function () {
       sdkMock.createJob.mockRejectedValueOnce(new Error('jobnik down'));
       const client = await create();
 
-      await expect(client.createIngestionJob(input('paris/data/tileset.json'))).rejects.toThrow(ERROR_JOBNIK_CREATE_JOB);
+      await expect(client.createIngestionJob(recordId, pathsOf('paris/data/tileset.json'), metadata)).rejects.toThrow(ERROR_JOBNIK_CREATE_JOB);
       expect(sdkMock.createStage).not.toHaveBeenCalled();
       expect(sdkMock.PUT).not.toHaveBeenCalled();
     });
   });
 
   describe('hasInFlightIngestionJob', function () {
-    const product = { productId: 'P_1', productName: 'paris' };
+    const product = buildProductRow();
     const job = (status: string, data: Record<string, unknown>): Record<string, unknown> => ({ id: `job-${status}`, status, data });
 
     it.each(['CREATED', 'PENDING', 'IN_PROGRESS', 'PAUSED'])('should find a %s job of the same product id', async function (status) {
-      sdkMock.GET.mockResolvedValue({ data: { items: [job(status, { productId: 'P_1', productName: 'other' })] } });
+      sdkMock.GET.mockResolvedValue({ data: { items: [job(status, { productId: product.productId, productName: 'other' })] } });
       const client = await create();
 
       await expect(client.hasInFlightIngestionJob(product)).resolves.toBe(true);
     });
 
     it('should find a running job of the same product name', async function () {
-      sdkMock.GET.mockResolvedValue({ data: { items: [job('IN_PROGRESS', { productId: 'other', productName: 'paris' })] } });
+      sdkMock.GET.mockResolvedValue({ data: { items: [job('IN_PROGRESS', { productId: 'other', productName: product.productName })] } });
       const client = await create();
 
       await expect(client.hasInFlightIngestionJob(product)).resolves.toBe(true);

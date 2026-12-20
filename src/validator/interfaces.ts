@@ -20,8 +20,6 @@ export interface IngestionFiles {
   relativePaths: RelativePaths;
 }
 
-export type ProductIdentity = Pick<JobRecordMetadata, 'productId' | 'productName'>;
-
 export interface IssueDetails {
   type: string;
   message: string;

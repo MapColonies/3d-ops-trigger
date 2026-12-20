@@ -8,6 +8,7 @@ import { TilesetTarget3tz } from '3d-tiles-tools';
 import { Validators } from '3d-tiles-validator';
 import { AppError } from '@map-colonies/3d-shared';
 import { TilesetValidator } from '@src/validator/tilesetValidator';
+import { buildTileset } from '@tests/helpers/metadata';
 import { TilesetReader } from '@src/extractor/tilesetReader';
 import {
   ASSET_VERSION_UNSUPPORTED,
@@ -147,19 +148,19 @@ describe('TilesetValidator', function () {
     it.each(['1.0', '1.1', '1.2', '1.0.0', '2.0', '10.3'])(
       'should return true for a Product tilesVer equal to the asset.version %s',
       function (version) {
-        expect(validator.validateProductTilesVersion(version, { asset: { version } }, 'tileset.json')).toBe(true);
+        expect(validator.validateProductTilesVersion(version, buildTileset(version), 'tileset.json')).toBe(true);
       }
     );
 
     it('should compare the asset.version trimmed', function () {
-      expect(validator.validateProductTilesVersion('1.1', { asset: { version: ' 1.1 ' } }, 'tileset.json')).toBe(true);
+      expect(validator.validateProductTilesVersion('1.1', buildTileset(' 1.1 '), 'tileset.json')).toBe(true);
     });
 
     it.each([
       ['1.0', '1.1'],
       ['1.0', '1.0.0'],
     ])('should reject the Product tilesVer %s with the tileset asset.version %s as a 400', function (productVersion, assetVersion) {
-      const check = (): boolean => validator.validateProductTilesVersion(productVersion, { asset: { version: assetVersion } }, 'tileset.json');
+      const check = (): boolean => validator.validateProductTilesVersion(productVersion, buildTileset(assetVersion), 'tileset.json');
 
       expect(check).toThrow(AppError);
       expect(check).toThrow(
@@ -173,10 +174,8 @@ describe('TilesetValidator', function () {
       ['a major version below 1', '0.9.1', '"0.9.1"'],
       ['empty', '', '""'],
       ['not a version', 'latest', '"latest"'],
-      ['not a string', 1, '1'],
-      ['missing', undefined, 'nothing'],
     ])('should reject with 400 an asset.version that is %s and report the received value', function (_case, version, received) {
-      const check = (): boolean => validator.validateProductTilesVersion('1.0', { asset: { version } }, join(folder, 'tileset.json'));
+      const check = (): boolean => validator.validateProductTilesVersion('1.0', buildTileset(version), join(folder, 'tileset.json'));
 
       expect(check).toThrow(AppError);
       expect(check).toThrow(expect.objectContaining({ status: StatusCodes.BAD_REQUEST }));

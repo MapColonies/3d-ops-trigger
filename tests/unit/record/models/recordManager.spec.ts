@@ -3,7 +3,6 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { RecordManager, type IngestionPayload } from '@src/record/models/recordManager';
 import type { ValidationManager } from '@src/validator/validationManager';
 import type { FilesValidator } from '@src/validator/filesValidator';
-import type { MetadataExtractor } from '@src/extractor/metadataExtractor';
 import type { ProductReader } from '@src/extractor/productReader';
 import type { TilesetReader } from '@src/extractor/tilesetReader';
 import type { TilesetValidator } from '@src/validator/tilesetValidator';
@@ -13,12 +12,11 @@ describe('RecordManager', function () {
   let manager: RecordManager;
   let validator: {
     parseIngestionPayload: ReturnType<typeof vi.fn>;
-    validateIngestion: ReturnType<typeof vi.fn>;
+    validateAgainstServices: ReturnType<typeof vi.fn>;
     validateFootprint: ReturnType<typeof vi.fn>;
   };
   let jobnikClient: { createIngestionJob: ReturnType<typeof vi.fn> };
   let filesValidator: { resolveIngestionFiles: ReturnType<typeof vi.fn>; validateIngestionFiles: ReturnType<typeof vi.fn> };
-  let metadataExtractor: { extract: ReturnType<typeof vi.fn> };
   let productReader: { read: ReturnType<typeof vi.fn> };
   let tilesetReader: { readTileset: ReturnType<typeof vi.fn>; calculateModelPolygon: ReturnType<typeof vi.fn> };
   let tilesetValidator: {
@@ -42,7 +40,6 @@ describe('RecordManager', function () {
     imagingTimeBeginUTC: '2025-07-06T00:00:00.000Z',
     imagingTimeEndUTC: '2025-07-08T00:00:00.000Z',
   };
-  const part = { productId: 'p-1', partId: 3, countries: ['France', 'Germany'] };
   const jobResponse = { jobId: 'job-1', status: 'PENDING' };
   const footprint = { type: 'Polygon', coordinates: [[[2.33, 48.85]]] };
   const modelPolygon = { type: 'Polygon', coordinates: [[[2.34, 48.86]]] };
@@ -51,12 +48,11 @@ describe('RecordManager', function () {
   beforeEach(async function () {
     validator = {
       parseIngestionPayload: vi.fn((payload: unknown) => payload),
-      validateIngestion: vi.fn().mockResolvedValue(true),
+      validateAgainstServices: vi.fn().mockResolvedValue(true),
       validateFootprint: vi.fn().mockReturnValue(true),
     };
     jobnikClient = { createIngestionJob: vi.fn().mockResolvedValue(jobResponse) };
     filesValidator = { resolveIngestionFiles: vi.fn().mockReturnValue(files), validateIngestionFiles: vi.fn().mockResolvedValue(true) };
-    metadataExtractor = { extract: vi.fn().mockResolvedValue(part) };
     productReader = { read: vi.fn().mockResolvedValue({ ...product, footprint }) };
     tilesetReader = { readTileset: vi.fn().mockResolvedValue(tileset), calculateModelPolygon: vi.fn().mockReturnValue(modelPolygon) };
     tilesetValidator = {
@@ -67,7 +63,6 @@ describe('RecordManager', function () {
       await jsLogger({ enabled: false }),
       validator as unknown as ValidationManager,
       filesValidator as unknown as FilesValidator,
-      metadataExtractor as unknown as MetadataExtractor,
       productReader as unknown as ProductReader,
       tilesetReader as unknown as TilesetReader,
       tilesetValidator as unknown as TilesetValidator,
@@ -90,11 +85,10 @@ describe('RecordManager', function () {
       const result = await manager.createIngestion(payload);
 
       expect(result).toEqual(jobResponse);
-      expect(jobnikClient.createIngestionJob).toHaveBeenCalledWith({
-        recordId: expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown,
-        modelPath: 'paris/data/tileset.json',
-        metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
-        metadata: expect.objectContaining({
+      expect(jobnikClient.createIngestionJob).toHaveBeenCalledWith(
+        expect.stringMatching(/^[0-9a-f-]{36}$/),
+        files.relativePaths,
+        expect.objectContaining({
           productId: 'p-1',
           productType: '3DPhotoRealistic',
           classification: '4',
@@ -107,20 +101,19 @@ describe('RecordManager', function () {
           imagingTimeEndUTC: '2025-07-08T00:00:00.000Z',
           footprint,
           tilesVersion: '1.1',
-          region: ['France', 'Germany'],
-        }) as unknown,
-      });
+          region: ['France'],
+        })
+      );
       expect(filesValidator.resolveIngestionFiles).toHaveBeenCalledWith(payload);
       expect(filesValidator.validateIngestionFiles).toHaveBeenCalledWith(files);
       expect(productReader.read).toHaveBeenCalledWith(files.product.shp);
-      expect(metadataExtractor.extract).toHaveBeenCalledWith(files, product.productId);
       expect(tilesetValidator.validate).toHaveBeenCalledWith(files.modelPath);
       expect(tilesetReader.readTileset).toHaveBeenCalledExactlyOnceWith(files.modelPath);
       expect(tilesetValidator.validateProductTilesVersion).toHaveBeenCalledWith('1.1', tileset, files.modelPath);
       expect(tilesetReader.calculateModelPolygon).toHaveBeenCalledWith(tileset, files.modelPath);
       expect(validator.validateFootprint).toHaveBeenCalledWith(footprint, modelPolygon);
       expect(validator.parseIngestionPayload).toHaveBeenCalledWith(payload);
-      expect(validator.validateIngestion).toHaveBeenCalledWith(payload, { productId: product.productId, productName: product.productName });
+      expect(validator.validateAgainstServices).toHaveBeenCalledWith(payload, { ...product, footprint });
     });
 
     it('should build the job record from the request as the parser returns it', async function () {
@@ -137,7 +130,9 @@ describe('RecordManager', function () {
       await manager.createIngestion(payload);
 
       expect(jobnikClient.createIngestionJob).toHaveBeenCalledWith(
-        expect.objectContaining({ metadata: expect.objectContaining({ keywords: 'parsed' }) as unknown })
+        expect.any(String),
+        files.relativePaths,
+        expect.objectContaining({ keywords: 'parsed' })
       );
     });
 
@@ -154,26 +149,10 @@ describe('RecordManager', function () {
           region: ['France'],
         })
       ).rejects.toThrow('invalid product');
-      expect(validator.validateIngestion).not.toHaveBeenCalled();
+      expect(validator.validateAgainstServices).not.toHaveBeenCalled();
     });
 
-    it('should reject when the metadata shapefile is invalid', async function () {
-      metadataExtractor.extract.mockRejectedValue(new Error('invalid metadata'));
-
-      await expect(
-        manager.createIngestion({
-          modelPath: 'paris/data/tileset.json',
-          productShapefilePath: 'paris/shape/Product.shp',
-          metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
-          productType: '3DPhotoRealistic',
-          classification: '4',
-          region: ['France'],
-        })
-      ).rejects.toThrow('invalid metadata');
-      expect(validator.validateIngestion).not.toHaveBeenCalled();
-    });
-
-    it('should reject when the tileset is invalid before reading the shapefiles', async function () {
+    it('should reject when the tileset is invalid before reading the product', async function () {
       tilesetReader.calculateModelPolygon.mockImplementation(() => {
         throw new Error('invalid tileset');
       });
@@ -189,9 +168,8 @@ describe('RecordManager', function () {
         })
       ).rejects.toThrow('invalid tileset');
       expect(productReader.read).not.toHaveBeenCalled();
-      expect(metadataExtractor.extract).not.toHaveBeenCalled();
       expect(validator.validateFootprint).not.toHaveBeenCalled();
-      expect(validator.validateIngestion).not.toHaveBeenCalled();
+      expect(validator.validateAgainstServices).not.toHaveBeenCalled();
     });
 
     it('should reject when the footprint does not cover the model', async function () {
@@ -209,11 +187,11 @@ describe('RecordManager', function () {
           region: ['France'],
         })
       ).rejects.toThrow('low coverage');
-      expect(validator.validateIngestion).not.toHaveBeenCalled();
+      expect(validator.validateAgainstServices).not.toHaveBeenCalled();
     });
 
     it('should not create a job when the ingestion validation fails', async function () {
-      validator.validateIngestion.mockRejectedValue(new Error('product id is not unique!'));
+      validator.validateAgainstServices.mockRejectedValue(new Error('product id is not unique!'));
 
       await expect(
         manager.createIngestion({
@@ -228,7 +206,7 @@ describe('RecordManager', function () {
       expect(jobnikClient.createIngestionJob).not.toHaveBeenCalled();
     });
 
-    it('should not extract metadata when the files are invalid', async function () {
+    it('should not read the tileset or the product when the files are invalid', async function () {
       filesValidator.validateIngestionFiles.mockRejectedValue(new Error('missing files'));
 
       await expect(
@@ -244,7 +222,6 @@ describe('RecordManager', function () {
       expect(productReader.read).not.toHaveBeenCalled();
       expect(tilesetValidator.validate).not.toHaveBeenCalled();
       expect(tilesetReader.readTileset).not.toHaveBeenCalled();
-      expect(metadataExtractor.extract).not.toHaveBeenCalled();
     });
 
     it('should not read the model when the tileset validation fails', async function () {
@@ -262,10 +239,9 @@ describe('RecordManager', function () {
       ).rejects.toThrow('tileset validation failed');
       expect(productReader.read).not.toHaveBeenCalled();
       expect(tilesetReader.readTileset).not.toHaveBeenCalled();
-      expect(metadataExtractor.extract).not.toHaveBeenCalled();
     });
 
-    it('should not extract the metadata when the tilesVer does not match the asset.version', async function () {
+    it('should not validate against the services when the tilesVer does not match the asset.version', async function () {
       tilesetValidator.validateProductTilesVersion.mockImplementation(() => {
         throw new Error('tiles version mismatch');
       });
@@ -280,8 +256,7 @@ describe('RecordManager', function () {
           region: ['France'],
         })
       ).rejects.toThrow('tiles version mismatch');
-      expect(metadataExtractor.extract).not.toHaveBeenCalled();
-      expect(validator.validateIngestion).not.toHaveBeenCalled();
+      expect(validator.validateAgainstServices).not.toHaveBeenCalled();
       expect(jobnikClient.createIngestionJob).not.toHaveBeenCalled();
     });
   });

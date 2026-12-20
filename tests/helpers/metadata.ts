@@ -1,4 +1,8 @@
-import { LAYER_3D_PRODUCT_TYPE_LIST } from '@map-colonies/3d-shared';
+import { bboxPolygon } from '@turf/turf';
+import type { Tileset, BoundingVolume } from '3d-tiles-tools';
+import { LAYER_3D_PRODUCT_TYPE_LIST, extractProductShapefileRow, type ProductShapefileRow } from '@map-colonies/3d-shared';
+
+const PARIS = { west: 2.33, south: 48.85, east: 2.35, north: 48.87 };
 
 export const buildValidPayload = (): Record<string, unknown> => ({
   modelPath: '\\\\domtest\\models\\paris\\data\\tileset.json',
@@ -7,11 +11,6 @@ export const buildValidPayload = (): Record<string, unknown> => ({
   productType: LAYER_3D_PRODUCT_TYPE_LIST[0],
   classification: '4',
   region: ['France'],
-});
-
-export const buildProductIdentity = (): { productId: string; productName: string } => ({
-  productId: 'p-1',
-  productName: 'paris',
 });
 
 export const buildProductAttributes = (): Record<string, string | number> => ({
@@ -31,4 +30,21 @@ export const buildProductAttributes = (): Record<string, string | number> => ({
   absCep90: 2.5,
   absLep90: 3,
   sensors: 'OTHER',
+});
+
+export const buildProductRow = (): ProductShapefileRow => {
+  const result = extractProductShapefileRow({
+    geometry: bboxPolygon([PARIS.west, PARIS.south, PARIS.east, PARIS.north]).geometry,
+    properties: buildProductAttributes(),
+  });
+  if (!result.success) {
+    throw new Error(result.errors.join('; '));
+  }
+  return result.data;
+};
+
+export const buildTileset = (version = '1.0', boundingVolume: BoundingVolume = {}): Tileset => ({
+  asset: { version },
+  geometricError: 0,
+  root: { boundingVolume, geometricError: 0 },
 });

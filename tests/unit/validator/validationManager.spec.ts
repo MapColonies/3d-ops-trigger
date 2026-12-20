@@ -1,7 +1,7 @@
 import { jsLogger } from '@map-colonies/js-logger';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { StatusCodes } from 'http-status-codes';
-import { AppError, type Ingestion3DPayload } from '@map-colonies/3d-shared';
+import { AppError, type Ingestion3DPayload, type ProductShapefileRow } from '@map-colonies/3d-shared';
 import { bboxPolygon } from '@turf/turf';
 import type { FindRecordsPayload } from '@src/externalServices/catalog/interfaces';
 import {
@@ -14,16 +14,15 @@ import type { LookupTablesClient } from '@src/externalServices/lookupTables/look
 import type { CatalogClient } from '@src/externalServices/catalog/catalogClient';
 import type { JobnikClient } from '@src/externalServices/jobnik/jobnikClient';
 import type { ConfigType } from '@src/common/config';
-import type { ProductIdentity } from '@src/validator/interfaces';
 import { ERROR_FOOTPRINT_COVERAGE_FAILED, ERROR_FOOTPRINT_FAR_FROM_MODEL } from '@src/extractor/constants';
-import { buildValidPayload, buildProductIdentity } from '@tests/helpers/metadata';
+import { buildValidPayload, buildProductRow } from '@tests/helpers/metadata';
 
 const lookupStub = {
   getClassifications: vi.fn().mockResolvedValue(['4']),
   getCountries: vi.fn().mockResolvedValue(['France', 'USA']),
 } as unknown as LookupTablesClient;
 
-const product = buildProductIdentity();
+const product = buildProductRow();
 const INTERSECTION_PERCENTAGE_LIMIT = 10;
 const config = { get: vi.fn(() => INTERSECTION_PERCENTAGE_LIMIT) } as unknown as ConfigType;
 const modelPolygon = bboxPolygon([2.33, 48.85, 2.35, 48.87]).geometry;
@@ -46,14 +45,14 @@ describe('ValidationManager', function () {
     validator = await create();
   });
 
-  async function parseAndValidate(payload: Record<string, unknown>, identity: ProductIdentity): Promise<Ingestion3DPayload> {
-    const request = validator.parseIngestionPayload(payload);
-    await validator.validateIngestion(request, identity);
-    return request;
+  async function parseAndValidate(payload: Record<string, unknown>, identity: ProductShapefileRow): Promise<Ingestion3DPayload> {
+    const ingestionPayload = validator.parseIngestionPayload(payload);
+    await validator.validateAgainstServices(ingestionPayload, identity);
+    return ingestionPayload;
   }
 
   it('should return true when the request and the product are valid', async function () {
-    await expect(validator.validateIngestion(validator.parseIngestionPayload(buildValidPayload()), product)).resolves.toBe(true);
+    await expect(validator.validateAgainstServices(validator.parseIngestionPayload(buildValidPayload()), product)).resolves.toBe(true);
   });
 
   it('should throw 400 when an ingestion job for the product is already in progress', async function () {
@@ -101,7 +100,9 @@ describe('ValidationManager', function () {
   });
 
   it('should throw 400 when the product id already exists in the catalog', async function () {
-    findRecords.mockImplementation(async (payload) => Promise.resolve(payload.productId !== undefined ? [{ id: 'existing', productId: 'p-1' }] : []));
+    findRecords.mockImplementation(async (payload) =>
+      Promise.resolve(payload.productId !== undefined ? [{ id: 'existing', productId: product.productId }] : [])
+    );
 
     await expect(parseAndValidate(buildValidPayload(), product)).rejects.toThrow(ERROR_METADATA_PRODUCT_ID_UNIQUE);
   });
@@ -125,7 +126,7 @@ describe('ValidationManager', function () {
   it('should query the catalog by product id and by product name', async function () {
     await parseAndValidate(buildValidPayload(), product);
 
-    expect(findRecords).toHaveBeenCalledWith({ productId: 'p-1' });
+    expect(findRecords).toHaveBeenCalledWith({ productId: product.productId });
     expect(findRecords).toHaveBeenCalledWith({ productName: 'paris' });
   });
 

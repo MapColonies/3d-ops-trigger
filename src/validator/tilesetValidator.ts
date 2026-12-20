@@ -3,6 +3,7 @@ import type { Logger } from '@map-colonies/js-logger';
 import { StatusCodes } from 'http-status-codes';
 import { inject, injectable } from 'tsyringe';
 import { ValidationIssueSeverity, ValidationOptions, Validators, type ValidationIssue } from '3d-tiles-validator';
+import type { Tileset } from '3d-tiles-tools';
 import { AppError, tilesVersionSchema, type LogContext } from '@map-colonies/3d-shared';
 import { SERVICES } from '@common/constants';
 import { TilesetReader } from '../extractor/tilesetReader';
@@ -64,9 +65,9 @@ export class TilesetValidator {
     return true;
   }
 
-  public validateProductTilesVersion(productTilesVersion: string, tileset: unknown, modelPath: string): boolean {
+  public validateProductTilesVersion(productTilesVersion: string, tileset: Tileset, modelPath: string): boolean {
     const logContext = { ...this.logContext, function: this.validateProductTilesVersion.name };
-    const version = this.versionOf(tileset);
+    const { version } = tileset.asset;
     const assetVersion = tilesVersionSchema.safeParse(version);
     if (!assetVersion.success) {
       this.reject(logContext, modelPath, [this.toVersionIssue(version)]);
@@ -87,7 +88,8 @@ export class TilesetValidator {
     if (specErrors.some(({ path }) => path === '')) {
       return [];
     }
-    const version = this.versionOf(await this.tilesetReader.readTileset(modelPath));
+    const { asset } = (await this.tilesetReader.readTileset(modelPath)) as Partial<Tileset>;
+    const version = asset?.version;
     return typeof version !== 'string' || this.isSupportedVersion(version) ? [] : [this.toVersionIssue(version)];
   }
 
@@ -95,18 +97,14 @@ export class TilesetValidator {
     return typeof err === 'object' && err !== null && 'code' in err && err.code === 'ENOENT';
   }
 
-  private versionOf(tileset: unknown): unknown {
-    return (tileset as { asset?: { version?: unknown } } | null)?.asset?.version;
-  }
-
-  private isSupportedVersion(version: unknown): boolean {
+  private isSupportedVersion(version: string): boolean {
     return tilesVersionSchema.safeParse(version).success;
   }
 
-  private toVersionIssue(version: unknown): IssueDetails {
+  private toVersionIssue(version: string): IssueDetails {
     return {
       type: ASSET_VERSION_UNSUPPORTED,
-      message: `${ERROR_TILESET_ASSET_VERSION}, received ${version === undefined ? 'nothing' : JSON.stringify(version)}`,
+      message: `${ERROR_TILESET_ASSET_VERSION}, received ${JSON.stringify(version)}`,
       path: ASSET_VERSION_PATH,
     };
   }

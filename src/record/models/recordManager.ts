@@ -7,7 +7,6 @@ import { SERVICES } from '@common/constants';
 import { ValidationManager } from '../../validator/validationManager';
 import { FilesValidator } from '../../validator/filesValidator';
 import { TilesetValidator } from '../../validator/tilesetValidator';
-import { MetadataExtractor } from '../../extractor/metadataExtractor';
 import { ProductReader } from '../../extractor/productReader';
 import { TilesetReader } from '../../extractor/tilesetReader';
 import { JobnikClient } from '../../externalServices/jobnik/jobnikClient';
@@ -27,7 +26,6 @@ export class RecordManager {
     @inject(SERVICES.LOGGER) private readonly logger: Logger,
     @inject(ValidationManager) private readonly validator: ValidationManager,
     @inject(FilesValidator) private readonly filesValidator: FilesValidator,
-    @inject(MetadataExtractor) private readonly metadataExtractor: MetadataExtractor,
     @inject(ProductReader) private readonly productReader: ProductReader,
     @inject(TilesetReader) private readonly tilesetReader: TilesetReader,
     @inject(TilesetValidator) private readonly tilesetValidator: TilesetValidator,
@@ -44,7 +42,8 @@ export class RecordManager {
     const recordId = randomUUID();
     this.logger.info({ msg: 'creating ingestion job', logContext, payload, recordId });
 
-    const files = this.filesValidator.resolveIngestionFiles(payload);
+    const ingestionPayload = this.validator.parseIngestionPayload(payload);
+    const files = this.filesValidator.resolveIngestionFiles(ingestionPayload);
     await this.filesValidator.validateIngestionFiles(files);
     await this.tilesetValidator.validate(files.modelPath);
     const tileset = await this.tilesetReader.readTileset(files.modelPath);
@@ -52,20 +51,12 @@ export class RecordManager {
 
     const product = await this.productReader.read(files.product.shp);
     this.tilesetValidator.validateProductTilesVersion(product.tilesVersion, tileset, files.modelPath);
-    const part = await this.metadataExtractor.extract(files, product.productId);
-
     this.validator.validateFootprint(product.footprint, modelPolygon);
-    const request = this.validator.parseIngestionPayload(payload);
-    await this.validator.validateIngestion(request, { productId: product.productId, productName: product.productName });
+    await this.validator.validateAgainstServices(ingestionPayload, product);
 
-    const metadata = toJobRecordMetadata(request, product, { countries: part.countries });
+    const metadata = toJobRecordMetadata(ingestionPayload, product);
 
-    return this.jobnikClient.createIngestionJob({
-      recordId,
-      modelPath: files.relativePaths.modelPath,
-      metadataShapefilePath: files.relativePaths.metadataShapefilePath,
-      metadata,
-    });
+    return this.jobnikClient.createIngestionJob(recordId, files.relativePaths, metadata);
   }
 
   public deleteRecord(id: string): JobResponse {
