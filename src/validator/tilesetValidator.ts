@@ -3,6 +3,7 @@ import type { Logger } from '@map-colonies/js-logger';
 import { StatusCodes } from 'http-status-codes';
 import { inject, injectable } from 'tsyringe';
 import { ValidationIssueSeverity, ValidationOptions, Validators, type ValidationIssue } from '3d-tiles-validator';
+import type { Tileset } from '3d-tiles-tools';
 import { AppError, type LogContext } from '@map-colonies/3d-shared';
 import { SERVICES } from '@common/constants';
 import { ERROR_TILES_VERSION_MISMATCH, ERROR_TILESET_MISSING, ERROR_TILESET_VALIDATION_FAILED, TILES_VERSION_MISMATCH } from './constants';
@@ -53,15 +54,14 @@ export class TilesetValidator {
     return true;
   }
 
-  public validateProductTilesVersion(productTilesVersion: string, tileset: unknown, modelPath: string): boolean {
+  public validateProductTilesVersion(productTilesVersion: string, tileset: Tileset, modelPath: string): boolean {
     const logContext = { ...this.logContext, function: this.validateProductTilesVersion.name };
-    const assetVersion = (tileset as { asset?: { version?: unknown } } | null)?.asset?.version;
-    if (assetVersion !== productTilesVersion) {
-      const received = assetVersion === undefined ? 'nothing' : typeof assetVersion === 'string' ? assetVersion : JSON.stringify(assetVersion);
+    const { version } = tileset.asset;
+    if (version !== productTilesVersion) {
       this.reject(logContext, modelPath, [
         {
           type: TILES_VERSION_MISMATCH,
-          message: `${ERROR_TILES_VERSION_MISMATCH}, received tilesVer ${productTilesVersion} and asset.version ${received}`,
+          message: `${ERROR_TILES_VERSION_MISMATCH}, received tilesVer ${productTilesVersion} and asset.version ${version}`,
           path: ASSET_VERSION_PATH,
         },
       ]);

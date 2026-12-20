@@ -8,6 +8,7 @@ import { TilesetTarget3tz } from '3d-tiles-tools';
 import { Validators } from '3d-tiles-validator';
 import { AppError } from '@map-colonies/3d-shared';
 import { TilesetValidator } from '@src/validator/tilesetValidator';
+import { buildTileset } from '@tests/helpers/metadata';
 import { TilesetReader } from '@src/extractor/tilesetReader';
 import { ERROR_TILESET_MISSING, ERROR_TILESET_VALIDATION_FAILED } from '@src/validator/constants';
 
@@ -120,18 +121,15 @@ describe('TilesetValidator', function () {
 
   describe('validateProductTilesVersion', function () {
     it.each(['1.0', '1.1', '1.0.0', '2.0'])('should return true for a Product tilesVer equal to the tileset asset.version %s', function (version) {
-      expect(validator.validateProductTilesVersion(version, { asset: { version } }, 'tileset.json')).toBe(true);
+      expect(validator.validateProductTilesVersion(version, buildTileset(version), 'tileset.json')).toBe(true);
     });
 
     it.each([
-      ['a different version', '1.0', '1.1', '1.1'],
-      ['a longer version', '1.0', '1.0.0', '1.0.0'],
-      ['an old version', '1.0', '0.0', '0.0'],
-      ['not a string', '1.0', 1, '1'],
-      ['missing', '1.0', undefined, 'nothing'],
-    ])('should reject with 400 a tileset asset.version that is %s', function (_case, productVersion, assetVersion, received) {
-      const check = (): boolean =>
-        validator.validateProductTilesVersion(productVersion, { asset: { version: assetVersion } }, join(folder, 'tileset.json'));
+      ['a different version', '1.0', '1.1'],
+      ['a longer version', '1.0', '1.0.0'],
+      ['an old version', '1.0', '0.0'],
+    ])('should reject with 400 a tileset asset.version that is %s', function (_case, productVersion, received) {
+      const check = (): boolean => validator.validateProductTilesVersion(productVersion, buildTileset(received), join(folder, 'tileset.json'));
 
       expect(check).toThrow(AppError);
       expect(check).toThrow(expect.objectContaining({ status: StatusCodes.BAD_REQUEST }));

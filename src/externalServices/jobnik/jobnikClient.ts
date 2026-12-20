@@ -3,22 +3,25 @@ import { inject, singleton } from 'tsyringe';
 import { StatusCodes } from 'http-status-codes';
 import type { Logger } from '@map-colonies/js-logger';
 import type { Registry } from 'prom-client';
-import { JobnikSDK, type Job, type JobId } from '@map-colonies/jobnik-sdk';
+import { JobnikSDK, type Job, type JobId, type StageId } from '@map-colonies/jobnik-sdk';
 import {
   AppError,
   JOB_TYPES,
   STAGE_TYPES,
   STORAGE_PROVIDERS,
   type JobData3D,
+  type JobRecordMetadata,
   type Jobs3D,
   type LogContext,
+  type ProductShapefileRow,
   type Stages3D,
 } from '@map-colonies/3d-shared';
 import { SERVICES } from '@common/constants';
 import type { ConfigType } from '@common/config';
 import { ARCHIVE_EXTENSION, TILESET_FILENAME } from '../../extractor/constants';
 import type { JobResponse } from '../../record/models/recordManager';
-import type { IngestionJobInput, ProductKey, StagePlan } from './interfaces';
+import type { RelativePaths } from '../../validator/interfaces';
+import type { StagePlan } from './interfaces';
 import {
   ERROR_JOBNIK_CREATE_JOB,
   ERROR_JOBNIK_JOB_ABORTED,
@@ -47,7 +50,7 @@ export class JobnikClient {
     };
   }
 
-  public async hasInFlightIngestionJob(product: ProductKey): Promise<boolean> {
+  public async hasInFlightIngestionJob(product: ProductShapefileRow): Promise<boolean> {
     const logContext = { ...this.logContext, function: this.hasInFlightIngestionJob.name };
     const apiClient = this.sdk.getApiClient();
 
@@ -57,18 +60,30 @@ export class JobnikClient {
         params: { query: { job_name: JOB_TYPES.ingestion, page, page_size: JOBS_PAGE_SIZE } },
       });
       if (error !== undefined) {
-        this.logger.error({ msg: ERROR_JOBNIK_IN_FLIGHT_QUERY, logContext, product, err: error });
+        this.logger.error({
+          msg: ERROR_JOBNIK_IN_FLIGHT_QUERY,
+          logContext,
+          productId: product.productId,
+          productName: product.productName,
+          err: error,
+        });
         throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, ERROR_JOBNIK_IN_FLIGHT_QUERY, false);
       }
 
       const match = data.items.find((job) => {
-        const jobData = job.data as Partial<JobData3D>;
+        const jobData = job.data as JobData3D;
         return (
           IN_FLIGHT_JOB_STATUSES.includes(job.status) && (jobData.productId === product.productId || jobData.productName === product.productName)
         );
       });
       if (match !== undefined) {
-        this.logger.info({ msg: 'in-flight ingestion job found', logContext, product, jobId: match.id });
+        this.logger.info({
+          msg: 'in-flight ingestion job found',
+          logContext,
+          productId: product.productId,
+          productName: product.productName,
+          jobId: match.id,
+        });
         return true;
       }
       if (data.items.length < JOBS_PAGE_SIZE) {
@@ -77,46 +92,59 @@ export class JobnikClient {
     }
   }
 
-  public async createIngestionJob(input: IngestionJobInput): Promise<JobResponse> {
+  public async createIngestionJob(recordId: string, relativePaths: RelativePaths, metadata: JobRecordMetadata): Promise<JobResponse> {
     const logContext = { ...this.logContext, function: this.createIngestionJob.name };
-    const plan = this.planIngestionStages(input);
+    this.logger.info({ msg: 'creating ingestion job in Jobnik', logContext, recordId, modelPath: relativePaths.modelPath });
+
+    const plan = this.planIngestionStages(recordId, relativePaths, metadata);
     const producer = this.sdk.getProducer();
-    const jobData: JobData3D = { recordId: input.recordId, productId: input.metadata.productId, productName: input.metadata.productName };
+    const jobData: JobData3D = { recordId, productId: metadata.productId, productName: metadata.productName };
 
     let job: Job;
     try {
       job = await producer.createJob({ name: JOB_TYPES.ingestion, data: jobData, userMetadata: {} });
     } catch (err) {
-      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, recordId: input.recordId, err });
+      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, recordId, err });
       throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, ERROR_JOBNIK_CREATE_JOB, false);
     }
 
     try {
-      const created = [];
-      for (const stage of plan) {
-        created.push({ stage, id: (await producer.createStage(job.id, { type: stage.type, data: {}, userMetadata: {} })).id });
-      }
-
-      for (const { stage, id } of created.reverse()) {
-        if (stage.task !== undefined) {
-          await producer.createTasks(id, stage.type, [
-            { data: stage.task, userMetadata: {}, maxAttempts: TASK_MAX_ATTEMPTS[stage.type] ?? DEFAULT_TASK_MAX_ATTEMPTS },
-          ]);
-        }
-      }
+      const stages = await this.createStages(job.id, plan);
+      await this.createTasksFromLastStage(stages);
     } catch (err) {
-      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, jobId: job.id, recordId: input.recordId, err });
+      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, jobId: job.id, recordId, err });
       const aborted = await this.abortJob(job.id);
       const outcome = aborted ? ERROR_JOBNIK_JOB_ABORTED : ERROR_JOBNIK_JOB_NOT_ABORTED;
       throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, `${ERROR_JOBNIK_CREATE_JOB}, job ${job.id} ${outcome}`, false);
     }
 
-    this.logger.info({ msg: 'ingestion job created', logContext, jobId: job.id, recordId: input.recordId, stages: plan.map((stage) => stage.type) });
+    this.logger.info({ msg: 'ingestion job created', logContext, jobId: job.id, recordId, stages: plan.map((stage) => stage.type) });
     return { jobId: job.id, status: job.status };
   }
 
-  private planIngestionStages(input: IngestionJobInput): StagePlan[] {
-    const { recordId, metadataShapefilePath, modelPath, metadata } = input;
+  private async createStages(jobId: JobId, plan: StagePlan[]): Promise<{ stageId: StageId; stage: StagePlan }[]> {
+    const producer = this.sdk.getProducer();
+    const stages = [];
+    for (const stage of plan) {
+      const { id: stageId } = await producer.createStage(jobId, { type: stage.type, data: {}, userMetadata: {} });
+      stages.push({ stageId, stage });
+    }
+    return stages;
+  }
+
+  private async createTasksFromLastStage(stages: { stageId: StageId; stage: StagePlan }[]): Promise<void> {
+    const producer = this.sdk.getProducer();
+    for (const { stageId, stage } of [...stages].reverse()) {
+      if (stage.task === undefined) {
+        continue;
+      }
+      const maxAttempts = TASK_MAX_ATTEMPTS[stage.type] ?? DEFAULT_TASK_MAX_ATTEMPTS;
+      await producer.createTasks(stageId, stage.type, [{ data: stage.task, userMetadata: {}, maxAttempts }]);
+    }
+  }
+
+  private planIngestionStages(recordId: string, relativePaths: RelativePaths, metadata: JobRecordMetadata): StagePlan[] {
+    const { modelPath, metadataShapefilePath } = relativePaths;
     const is3tz = extname(modelPath).toLowerCase() === ARCHIVE_EXTENSION;
     const tempDir = recordId;
     const sourceDir = is3tz ? tempDir : posix.dirname(modelPath);

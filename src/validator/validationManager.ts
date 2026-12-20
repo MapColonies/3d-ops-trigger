@@ -1,7 +1,7 @@
 import type { Logger } from '@map-colonies/js-logger';
 import { StatusCodes } from 'http-status-codes';
 import { inject, injectable } from 'tsyringe';
-import { ingestion3DPayloadSchema, AppError, type Ingestion3DPayload, type LogContext } from '@map-colonies/3d-shared';
+import { ingestion3DPayloadSchema, AppError, type Ingestion3DPayload, type LogContext, type ProductShapefileRow } from '@map-colonies/3d-shared';
 import type { ZodError } from 'zod';
 import { area, feature, featureCollection, intersect, union } from '@turf/turf';
 import type { MultiPolygon, Polygon } from 'geojson';
@@ -11,7 +11,6 @@ import { ERROR_FOOTPRINT_COVERAGE_FAILED, ERROR_FOOTPRINT_FAR_FROM_MODEL } from 
 import { LookupTablesClient } from '../externalServices/lookupTables/lookupTablesClient';
 import { CatalogClient } from '../externalServices/catalog/catalogClient';
 import { JobnikClient } from '../externalServices/jobnik/jobnikClient';
-import type { ProductIdentity } from './interfaces';
 
 const FULL_COVERAGE_PERCENT = 100;
 const COVERAGE_DECIMALS = 2;
@@ -50,13 +49,13 @@ export class ValidationManager {
     return parsed.data;
   }
 
-  public async validateIngestion(request: Ingestion3DPayload, product: ProductIdentity): Promise<boolean> {
-    const logContext = { ...this.logContext, function: this.validateIngestion.name };
-    this.logger.info({ msg: 'ingestion validation start', logContext });
+  public async validateAgainstServices(ingestionPayload: Ingestion3DPayload, product: ProductShapefileRow): Promise<boolean> {
+    const logContext = { ...this.logContext, function: this.validateAgainstServices.name };
+    this.logger.info({ msg: 'validating the ingestion against lookup-tables, catalog and Jobnik', logContext });
 
     const results = await Promise.allSettled([
-      this.validateClassification(request.classification),
-      this.validateRegion(request.region),
+      this.validateClassification(ingestionPayload.classification),
+      this.validateRegion(ingestionPayload.region),
       this.validateProductIdUnique(product.productId),
       this.validateProductNameUnique(product.productName),
       this.validateNoInFlightJob(product),
@@ -152,10 +151,10 @@ export class ValidationManager {
     }
   }
 
-  private async validateNoInFlightJob(product: ProductIdentity): Promise<void> {
+  private async validateNoInFlightJob(product: ProductShapefileRow): Promise<void> {
     const logContext = { ...this.logContext, function: this.validateNoInFlightJob.name };
     if (await this.jobnikClient.hasInFlightIngestionJob(product)) {
-      this.logger.error({ msg: ERROR_JOB_IN_FLIGHT, logContext, ...product });
+      this.logger.error({ msg: ERROR_JOB_IN_FLIGHT, logContext, productId: product.productId, productName: product.productName });
       throw new AppError('badRequest', StatusCodes.BAD_REQUEST, ERROR_JOB_IN_FLIGHT, true);
     }
   }
