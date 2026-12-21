@@ -2,6 +2,10 @@
   "externalServices": {
     "catalogUrl": "CATALOG_URL",
     "extractableUrl": "EXTRACTABLE_URL",
+    "extractableEnabled": {
+      "__name": "EXTRACTABLE_ENABLED",
+      "__format": "boolean"
+    },
     "lookupTables": {
       "url": "LOOKUP_TABLES_URL",
       "subUrl": "LOOKUP_TABLES_SUB_URL"

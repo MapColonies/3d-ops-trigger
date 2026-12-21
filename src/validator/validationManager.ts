@@ -96,6 +96,41 @@ export class ValidationManager {
     return true;
   }
 
+  public async validateClassification(classification: string): Promise<boolean> {
+    const logContext = { ...this.logContext, function: this.validateClassification.name };
+    const classifications = await this.lookupTablesClient.getClassifications();
+    this.logger.debug({ msg: 'classification validation', logContext, classifications });
+
+    if (!classifications.includes(classification)) {
+      this.logger.error({ msg: 'classification is not in lookup table', logContext, classification, classifications });
+      throw new AppError(
+        'badRequest',
+        StatusCodes.BAD_REQUEST,
+        `classification is not a valid value. Optional values: ${classifications.join()}`,
+        true
+      );
+    }
+    return true;
+  }
+
+  public async validateRegion(region: string[]): Promise<boolean> {
+    const logContext = { ...this.logContext, function: this.validateRegion.name };
+    const countries = await this.lookupTablesClient.getCountries();
+    const invalidRegions = region.filter((value) => !countries.includes(value));
+    this.logger.debug({ msg: 'region validation', logContext, region, invalidRegions });
+
+    if (invalidRegions.length > 0) {
+      this.logger.error({ msg: 'region values are not in countries lookup table', logContext, invalidRegions, countries });
+      throw new AppError(
+        'badRequest',
+        StatusCodes.BAD_REQUEST,
+        `region contains invalid values: ${invalidRegions.join()}. Optional values: ${countries.join()}`,
+        true
+      );
+    }
+    return true;
+  }
+
   private calculateCoverage(footprint: Polygon | MultiPolygon, modelPolygon: Polygon): number | null {
     const logContext = { ...this.logContext, function: this.calculateCoverage.name };
     try {
@@ -156,39 +191,6 @@ export class ValidationManager {
     if (await this.jobnikClient.hasInFlightIngestionJob(product)) {
       this.logger.error({ msg: ERROR_JOB_IN_FLIGHT, logContext, productId: product.productId, productName: product.productName });
       throw new AppError('badRequest', StatusCodes.BAD_REQUEST, ERROR_JOB_IN_FLIGHT, true);
-    }
-  }
-
-  private async validateClassification(classification: string): Promise<void> {
-    const logContext = { ...this.logContext, function: this.validateClassification.name };
-    const classifications = await this.lookupTablesClient.getClassifications();
-    this.logger.debug({ msg: 'classification validation', logContext, classifications });
-
-    if (!classifications.includes(classification)) {
-      this.logger.error({ msg: 'classification is not in lookup table', logContext, classification, classifications });
-      throw new AppError(
-        'badRequest',
-        StatusCodes.BAD_REQUEST,
-        `classification is not a valid value. Optional values: ${classifications.join()}`,
-        true
-      );
-    }
-  }
-
-  private async validateRegion(region: string[]): Promise<void> {
-    const logContext = { ...this.logContext, function: this.validateRegion.name };
-    const countries = await this.lookupTablesClient.getCountries();
-    const invalidRegions = region.filter((value) => !countries.includes(value));
-    this.logger.debug({ msg: 'region validation', logContext, region, invalidRegions });
-
-    if (invalidRegions.length > 0) {
-      this.logger.error({ msg: 'region values are not in countries lookup table', logContext, invalidRegions, countries });
-      throw new AppError(
-        'badRequest',
-        StatusCodes.BAD_REQUEST,
-        `region contains invalid values: ${invalidRegions.join()}. Optional values: ${countries.join()}`,
-        true
-      );
     }
   }
 }

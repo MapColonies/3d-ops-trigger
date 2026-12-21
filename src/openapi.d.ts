@@ -24,6 +24,46 @@ export type paths = {
     patch?: never;
     trace?: never;
   };
+  '/record/validate': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Validate an ingestion request without creating a job
+     * @description Runs every check of POST /record. A request that fails a check returns isValid false with the reason.
+     */
+    post: operations['validateRecord'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/record/canDelete/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Check whether a record can be deleted
+     * @description A record can be deleted when it exists, is UNPUBLISHED and is not QuantizedMeshDTMBest.
+     */
+    get: operations['canDeleteRecord'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/record/{id}': {
     parameters: {
       query?: never;
@@ -36,12 +76,15 @@ export type paths = {
     post?: never;
     /**
      * Start a delete process flow
-     * @description Validates the record can be deleted and creates a Jobnik delete job.
+     * @description Validates the record can be deleted (exists, UNPUBLISHED, not QuantizedMeshDTMBest), sets it to BEING_DELETED and creates a Jobnik 3D-Delete job. The status is reverted to UNPUBLISHED when the job cannot be created.
      */
     delete: operations['deleteRecord'];
     options?: never;
     head?: never;
-    /** Update metadata for a record */
+    /**
+     * Update metadata for a record
+     * @description Updates the given fields in the catalog. Rejected while the record is BEING_DELETED or when it is managed by extractable-management.
+     */
     patch: operations['updateRecord'];
     trace?: never;
   };
@@ -58,8 +101,28 @@ export type paths = {
     delete?: never;
     options?: never;
     head?: never;
-    /** Update the publish/unpublish status of a record */
+    /**
+     * Update the publish/unpublish status of a record
+     * @description Rejected while the record is BEING_DELETED or when it is managed by extractable-management.
+     */
     patch: operations['updateRecordStatus'];
+    trace?: never;
+  };
+  '/jobs/{jobId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the status of a Jobnik job */
+    get: operations['getJobStatus'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
 };
@@ -104,9 +167,16 @@ export type components = {
       classification: string;
       keywords?: string;
     };
-    /** @description Partial metadata fields to update */
+    /** @description The metadata fields to update, at least one */
     updatePayload: {
-      [key: string]: unknown;
+      /** @description Must be unique in the catalog */
+      productName?: string;
+      productSubType?: string;
+      description?: string;
+      keywords?: string;
+      /** @description Classification, a number between 0 and 100 that is one of the lookup-tables classification values */
+      classification?: string;
+      region?: string[];
     };
     statusPayload: {
       /** @enum {string} */
@@ -115,6 +185,16 @@ export type components = {
     jobResponse: {
       jobId: string;
       status: string;
+    };
+    validationResponse: {
+      isValid: boolean;
+      message?: string;
+    };
+    jobStatusResponse: {
+      jobId: string;
+      type: string;
+      status: string;
+      percentage: number;
     };
     ackResponse: {
       message: string;
@@ -173,6 +253,89 @@ export interface operations {
       };
     };
   };
+  validateRecord: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ingestionPayload'];
+      };
+    };
+    responses: {
+      /** @description Validation result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['validationResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+      /** @description An internal or external service failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+    };
+  };
+  canDeleteRecord: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The record identifier */
+        id: components['parameters']['recordId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Validation result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['validationResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+      /** @description An internal or external service failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+    };
+  };
   deleteRecord: {
     parameters: {
       query?: never;
@@ -205,6 +368,15 @@ export interface operations {
       };
       /** @description Record not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+      /** @description An internal or external service failed */
+      500: {
         headers: {
           [name: string]: unknown;
         };
@@ -257,6 +429,24 @@ export interface operations {
           'application/json': components['schemas']['error'];
         };
       };
+      /** @description The record is managed by extractable-management */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+      /** @description An internal or external service failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
     };
   };
   updateRecordStatus: {
@@ -295,6 +485,65 @@ export interface operations {
       };
       /** @description Record not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+      /** @description The record is managed by extractable-management */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+      /** @description An internal or external service failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+    };
+  };
+  getJobStatus: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The Jobnik job identifier */
+        jobId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Job status */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['jobStatusResponse'];
+        };
+      };
+      /** @description Job not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+      /** @description Jobnik failed */
+      500: {
         headers: {
           [name: string]: unknown;
         };

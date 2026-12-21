@@ -36,6 +36,7 @@
   "externalServices": {
     "catalogUrl": "http://127.0.0.1:8080",
     "extractableUrl": "http://127.0.0.1:8080",
+    "extractableEnabled": true,
     "lookupTables": {
       "url": "http://127.0.0.1:8080",
       "subUrl": "lookup-tables/lookupData"
