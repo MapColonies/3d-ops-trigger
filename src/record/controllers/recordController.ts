@@ -31,11 +31,34 @@ export class RecordController {
     }
   };
 
-  public deleteRecord: TypedRequestHandlers['deleteRecord'] = (req, res, next) => {
+  public validateRecord: TypedRequestHandlers['validateRecord'] = async (req, res, next) => {
+    const logContext = { ...this.logContext, function: this.validateRecord.name };
+    try {
+      const result = await this.manager.validateRecord(req.body);
+      return res.status(StatusCodes.OK).json(result);
+    } catch (err) {
+      this.logger.error({ msg: 'failed to validate the ingestion request', logContext, err });
+      return next(err);
+    }
+  };
+
+  public canDeleteRecord: TypedRequestHandlers['canDeleteRecord'] = async (req, res, next) => {
+    const logContext = { ...this.logContext, function: this.canDeleteRecord.name };
+    const { id } = req.params;
+    try {
+      const result = await this.manager.canDeleteRecord(id);
+      return res.status(StatusCodes.OK).json(result);
+    } catch (err) {
+      this.logger.error({ msg: 'failed to check whether the record can be deleted', logContext, err, recordId: id });
+      return next(err);
+    }
+  };
+
+  public deleteRecord: TypedRequestHandlers['deleteRecord'] = async (req, res, next) => {
     const logContext = { ...this.logContext, function: this.deleteRecord.name };
     const { id } = req.params;
     try {
-      const job = this.manager.deleteRecord(id);
+      const job = await this.manager.deleteRecord(id);
       return res.status(StatusCodes.OK).json(job);
     } catch (err) {
       this.logger.error({ msg: 'failed to create delete job', logContext, err, recordId: id });
@@ -43,11 +66,11 @@ export class RecordController {
     }
   };
 
-  public updateRecord: TypedRequestHandlers['updateRecord'] = (req, res, next) => {
+  public updateRecord: TypedRequestHandlers['updateRecord'] = async (req, res, next) => {
     const logContext = { ...this.logContext, function: this.updateRecord.name };
     const { id } = req.params;
     try {
-      const ack = this.manager.updateMetadata(id, req.body);
+      const ack = await this.manager.updateMetadata(id, req.body);
       return res.status(StatusCodes.OK).json(ack);
     } catch (err) {
       this.logger.error({ msg: 'failed to update record metadata', logContext, err, recordId: id });
@@ -55,11 +78,11 @@ export class RecordController {
     }
   };
 
-  public updateRecordStatus: TypedRequestHandlers['updateRecordStatus'] = (req, res, next) => {
+  public updateRecordStatus: TypedRequestHandlers['updateRecordStatus'] = async (req, res, next) => {
     const logContext = { ...this.logContext, function: this.updateRecordStatus.name };
     const { id } = req.params;
     try {
-      const ack = this.manager.updateStatus(id, req.body);
+      const ack = await this.manager.updateStatus(id, req.body);
       return res.status(StatusCodes.OK).json(ack);
     } catch (err) {
       this.logger.error({ msg: 'failed to update record status', logContext, err, recordId: id });

@@ -11,6 +11,13 @@ import { SERVICES } from '@common/constants';
 import { getConfig, initConfig, type LookupTablesConfig } from '@src/common/config';
 import type { IngestionPayload } from '@src/record/models/recordManager';
 import { ERROR_JOB_IN_FLIGHT } from '@src/validator/validationManager';
+import {
+  ERROR_DELETE_STATUS,
+  ERROR_RECORD_BEING_DELETED,
+  ERROR_RECORD_EXTRACTABLE,
+  ERROR_RECORD_NOT_FOUND,
+  ERROR_UPDATE_PRODUCT_NAME_UNIQUE,
+} from '@src/validator/constants';
 import { startFakeJobnik, type FakeJobnik } from '@tests/helpers/fakeJobnik';
 
 const ingestionPayload: IngestionPayload = {
@@ -24,6 +31,8 @@ const ingestionPayload: IngestionPayload = {
 
 let lookupTables: LookupTablesConfig;
 let catalogUrl: string;
+let extractableUrl: string;
+const recordId = '0b2f7f8e-4c8e-4f7c-9a52-6a1f3c2d9e10';
 let jobnik: FakeJobnik;
 
 const mockLookupTables = (): void => {
@@ -39,6 +48,35 @@ const mockCatalogFind = (records: unknown[] = []): void => {
   nock(catalogUrl).persist().post('/metadata/find').reply(httpStatusCodes.OK, records);
 };
 
+const mockCatalogRecord = (overrides: Record<string, unknown> = {}): void => {
+  nock(catalogUrl)
+    .get(`/metadata/${recordId}`)
+    .reply(httpStatusCodes.OK, {
+      id: recordId,
+      productId: 'PRS',
+      productName: 'paris',
+      productType: '3DPhotoRealistic',
+      productStatus: 'UNPUBLISHED',
+      ...overrides,
+    });
+};
+
+const mockCatalogStatus = (): string[] => {
+  const statuses: string[] = [];
+  nock(catalogUrl)
+    .persist()
+    .patch(`/metadata/status/${recordId}`, (body: { productStatus: string }) => {
+      statuses.push(body.productStatus);
+      return true;
+    })
+    .reply(httpStatusCodes.OK, {});
+  return statuses;
+};
+
+const mockExtractable = (status: number): void => {
+  nock(extractableUrl).get('/records/paris').reply(status, {});
+};
+
 describe('record', function () {
   let requestSender: RequestSender<paths, operations>;
 
@@ -48,6 +86,7 @@ describe('record', function () {
     await initConfig(true);
     lookupTables = getConfig().get('externalServices.lookupTables');
     catalogUrl = getConfig().get('externalServices.catalogUrl');
+    extractableUrl = getConfig().get('externalServices.extractableUrl');
     const externalHosts = [new URL(lookupTables.url).host, new URL(catalogUrl).host];
     nock.disableNetConnect();
     nock.enableNetConnect((host) => !externalHosts.includes(host));
@@ -259,57 +298,251 @@ describe('record', function () {
     });
   });
 
-  describe('DELETE /record/{id}', function () {
+  describe('POST /record/validate', function () {
     describe('Happy Path 🙂', function () {
-      it('should return 200 and a job response', async function () {
-        const response = await requestSender.deleteRecord({ pathParams: { id: 'rec-1' } });
+      it('should return 200 and valid without creating a job', async function () {
+        mockLookupTables();
+        mockCatalogFind();
+
+        const response = await requestSender.validateRecord({ requestBody: ingestionPayload });
 
         expect(response).toSatisfyApiSpec();
         expect(response.status).toBe(httpStatusCodes.OK);
+        expect(response.body).toEqual({ isValid: true });
+        expect(jobnik.calls.job).toBeUndefined();
+      });
 
-        expect(response.body).toMatchObject({ status: 'PENDING' });
+      it('should return 200 and the reason when the request is invalid', async function () {
+        mockLookupTables();
+        mockCatalogFind([{ id: 'existing', productId: 'PRS', productName: 'paris' }]);
+
+        const response = await requestSender.validateRecord({ requestBody: ingestionPayload });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.OK);
+        expect(response.body).toEqual({ isValid: false, message: 'product id is not unique!' });
+      });
+    });
+
+    describe('Sad Path 😥', function () {
+      it('should return 500 when the catalog service is down', async function () {
+        mockLookupTables();
+        nock(catalogUrl).post('/metadata/find').reply(httpStatusCodes.SERVICE_UNAVAILABLE);
+
+        const response = await requestSender.validateRecord({ requestBody: ingestionPayload });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.INTERNAL_SERVER_ERROR);
+      });
+    });
+  });
+
+  describe('GET /record/canDelete/{id}', function () {
+    describe('Happy Path 🙂', function () {
+      it('should return 200 and valid for an UNPUBLISHED record', async function () {
+        mockCatalogRecord();
+
+        const response = await requestSender.canDeleteRecord({ pathParams: { id: recordId } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.OK);
+        expect(response.body).toEqual({ isValid: true });
+      });
+
+      it('should return 200 and the reason for a PUBLISHED record', async function () {
+        mockCatalogRecord({ productStatus: 'PUBLISHED' });
+
+        const response = await requestSender.canDeleteRecord({ pathParams: { id: recordId } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.body).toEqual({ isValid: false, message: ERROR_DELETE_STATUS });
+      });
+
+      it('should return 200 and the reason for a missing record', async function () {
+        nock(catalogUrl).get(`/metadata/${recordId}`).reply(httpStatusCodes.NOT_FOUND, { message: 'not found' });
+
+        const response = await requestSender.canDeleteRecord({ pathParams: { id: recordId } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.body).toEqual({ isValid: false, message: ERROR_RECORD_NOT_FOUND });
+      });
+    });
+  });
+
+  describe('DELETE /record/{id}', function () {
+    describe('Happy Path 🙂', function () {
+      it('should return 200, set the record to BEING_DELETED and create the 3D-Delete job', async function () {
+        mockCatalogRecord();
+        const statuses = mockCatalogStatus();
+
+        const response = await requestSender.deleteRecord({ pathParams: { id: recordId } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.OK);
+        expect(response.body).toEqual({ jobId: 'job-1', status: 'PENDING' });
+        expect(statuses).toEqual(['BEING_DELETED']);
+        expect(jobnik.calls.job).toMatchObject({ name: '3D-Delete', data: { recordId, productId: 'PRS', productName: 'paris' } });
+        expect(jobnik.calls.stages).toEqual(['delete-files', 'delete-parts', 'finalize']);
+      });
+    });
+
+    describe('Bad Path 😡', function () {
+      it('should return 404 when the record does not exist', async function () {
+        nock(catalogUrl).get(`/metadata/${recordId}`).reply(httpStatusCodes.NOT_FOUND, { message: 'not found' });
+
+        const response = await requestSender.deleteRecord({ pathParams: { id: recordId } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.NOT_FOUND);
+      });
+
+      it('should return 400 for a record that is already being deleted', async function () {
+        mockCatalogRecord({ productStatus: 'BEING_DELETED' });
+
+        const response = await requestSender.deleteRecord({ pathParams: { id: recordId } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+        expect(response.body).toHaveProperty('message', ERROR_DELETE_STATUS);
+        expect(jobnik.calls.job).toBeUndefined();
+      });
+    });
+
+    describe('Sad Path 😥', function () {
+      it('should return 500 and revert the record to UNPUBLISHED when Jobnik refuses the tasks', async function () {
+        mockCatalogRecord();
+        const statuses = mockCatalogStatus();
+        jobnik.reset([], { failTasks: true });
+
+        const response = await requestSender.deleteRecord({ pathParams: { id: recordId } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.INTERNAL_SERVER_ERROR);
+        expect(jobnik.calls.status).toBe('ABORTED');
+        expect(statuses).toEqual(['BEING_DELETED', 'UNPUBLISHED']);
       });
     });
   });
 
   describe('PATCH /record/{id}', function () {
     describe('Happy Path 🙂', function () {
-      it('should return 200 and an ack for a metadata update', async function () {
-        const response = await requestSender.updateRecord({ pathParams: { id: 'rec-1' }, requestBody: { description: 'updated' } });
+      it('should return 200 and update the record in the catalog', async function () {
+        mockLookupTables();
+        mockCatalogRecord();
+        mockCatalogFind([{ id: recordId, productName: 'paris-2' }]);
+        mockExtractable(httpStatusCodes.NOT_FOUND);
+        let sent: unknown;
+        nock(catalogUrl)
+          .patch(`/metadata/${recordId}`, (body: unknown) => {
+            sent = body;
+            return true;
+          })
+          .reply(httpStatusCodes.OK, {});
+
+        const response = await requestSender.updateRecord({
+          pathParams: { id: recordId },
+          requestBody: { productName: 'paris-2', classification: '4', region: ['France'] },
+        });
 
         expect(response).toSatisfyApiSpec();
         expect(response.status).toBe(httpStatusCodes.OK);
-        expect(response.body.message).toBeTypeOf('string');
+        expect(sent).toEqual({ productName: 'paris-2', classification: '4', region: ['France'] });
       });
     });
 
     describe('Bad Path 😡', function () {
-      it('should return 400 when the body is not an object', async function () {
+      it('should return 400 for a field that cannot be updated', async function () {
         const response = await requestSender.updateRecord({
-          pathParams: { id: 'rec-1' },
-          requestBody: ['description'] as unknown as Record<string, never>,
+          pathParams: { id: recordId },
+          requestBody: { productId: 'other' } as unknown as { description: string },
         });
 
         expect(response).toSatisfyApiSpec();
         expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+      });
+
+      it('should return 400 for an empty update', async function () {
+        const response = await requestSender.updateRecord({ pathParams: { id: recordId }, requestBody: {} });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+      });
+
+      it('should return 400 when another record has the product name', async function () {
+        mockCatalogRecord();
+        mockCatalogFind([{ id: 'other-record', productName: 'paris-2' }]);
+        mockExtractable(httpStatusCodes.NOT_FOUND);
+
+        const response = await requestSender.updateRecord({ pathParams: { id: recordId }, requestBody: { productName: 'paris-2' } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+        expect(response.body).toHaveProperty('message', ERROR_UPDATE_PRODUCT_NAME_UNIQUE);
+      });
+
+      it('should return 400 for a record that is being deleted', async function () {
+        mockCatalogRecord({ productStatus: 'BEING_DELETED' });
+
+        const response = await requestSender.updateRecord({ pathParams: { id: recordId }, requestBody: { description: 'x' } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+        expect(response.body).toHaveProperty('message', ERROR_RECORD_BEING_DELETED);
+      });
+
+      it('should return 404 when the record does not exist', async function () {
+        nock(catalogUrl).get(`/metadata/${recordId}`).reply(httpStatusCodes.NOT_FOUND, { message: 'not found' });
+
+        const response = await requestSender.updateRecord({ pathParams: { id: recordId }, requestBody: { description: 'x' } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.NOT_FOUND);
+      });
+
+      it('should return 409 for a record managed by extractable-management', async function () {
+        mockCatalogRecord();
+        mockExtractable(httpStatusCodes.OK);
+
+        const response = await requestSender.updateRecord({ pathParams: { id: recordId }, requestBody: { description: 'x' } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.CONFLICT);
+        expect(response.body).toHaveProperty('message', ERROR_RECORD_EXTRACTABLE);
+      });
+    });
+
+    describe('Sad Path 😥', function () {
+      it('should return 500 when extractable-management is down', async function () {
+        mockCatalogRecord();
+        nock(extractableUrl).get('/records/paris').reply(httpStatusCodes.SERVICE_UNAVAILABLE);
+
+        const response = await requestSender.updateRecord({ pathParams: { id: recordId }, requestBody: { description: 'x' } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.INTERNAL_SERVER_ERROR);
       });
     });
   });
 
   describe('PATCH /record/status/{id}', function () {
     describe('Happy Path 🙂', function () {
-      it('should return 200 and an ack for a valid status change', async function () {
-        const response = await requestSender.updateRecordStatus({ pathParams: { id: 'rec-1' }, requestBody: { status: 'PUBLISHED' } });
+      it('should return 200 and change the status in the catalog', async function () {
+        mockCatalogRecord();
+        mockExtractable(httpStatusCodes.NOT_FOUND);
+        const statuses = mockCatalogStatus();
+
+        const response = await requestSender.updateRecordStatus({ pathParams: { id: recordId }, requestBody: { status: 'PUBLISHED' } });
 
         expect(response).toSatisfyApiSpec();
         expect(response.status).toBe(httpStatusCodes.OK);
+        expect(statuses).toEqual(['PUBLISHED']);
       });
     });
 
     describe('Bad Path 😡', function () {
       it('should return 400 for an invalid status value', async function () {
         const response = await requestSender.updateRecordStatus({
-          pathParams: { id: 'rec-1' },
+          pathParams: { id: recordId },
           // @ts-expect-error intentionally invalid status enum value
           requestBody: { status: 'NOT_A_STATUS' },
         });
@@ -320,7 +553,7 @@ describe('record', function () {
 
       it('should return 400 when the status is missing', async function () {
         const response = await requestSender.updateRecordStatus({
-          pathParams: { id: 'rec-1' },
+          pathParams: { id: recordId },
           requestBody: {} as { status: 'PUBLISHED' },
         });
 
@@ -328,6 +561,42 @@ describe('record', function () {
         expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
         expect(response.body).toHaveProperty('message', expect.stringContaining('status'));
       });
+
+      it('should return 400 for a record that is being deleted', async function () {
+        mockCatalogRecord({ productStatus: 'BEING_DELETED' });
+
+        const response = await requestSender.updateRecordStatus({ pathParams: { id: recordId }, requestBody: { status: 'PUBLISHED' } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+      });
+
+      it('should return 409 for a record managed by extractable-management', async function () {
+        mockCatalogRecord();
+        mockExtractable(httpStatusCodes.OK);
+
+        const response = await requestSender.updateRecordStatus({ pathParams: { id: recordId }, requestBody: { status: 'PUBLISHED' } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.CONFLICT);
+      });
+    });
+  });
+
+  describe('GET /jobs/{jobId}', function () {
+    it('should return 200 and the job status', async function () {
+      const response = await requestSender.getJobStatus({ pathParams: { jobId: 'job-1' } });
+
+      expect(response).toSatisfyApiSpec();
+      expect(response.status).toBe(httpStatusCodes.OK);
+      expect(response.body).toEqual({ jobId: 'job-1', type: '3D-Ingestion', status: 'PENDING', percentage: 0 });
+    });
+
+    it('should return 404 when Jobnik does not know the job', async function () {
+      const response = await requestSender.getJobStatus({ pathParams: { jobId: 'job-2' } });
+
+      expect(response).toSatisfyApiSpec();
+      expect(response.status).toBe(httpStatusCodes.NOT_FOUND);
     });
   });
 });

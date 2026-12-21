@@ -1,5 +1,7 @@
 import { jsLogger } from '@map-colonies/js-logger';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { AppError } from '@map-colonies/3d-shared';
+import { StatusCodes } from 'http-status-codes';
 import { RecordManager, type IngestionPayload } from '@src/record/models/recordManager';
 import type { ValidationManager } from '@src/validator/validationManager';
 import type { FilesValidator } from '@src/validator/filesValidator';
@@ -7,6 +9,9 @@ import type { ProductReader } from '@src/extractor/productReader';
 import type { TilesetReader } from '@src/extractor/tilesetReader';
 import type { TilesetValidator } from '@src/validator/tilesetValidator';
 import type { JobnikClient } from '@src/externalServices/jobnik/jobnikClient';
+import type { RecordValidator } from '@src/validator/recordValidator';
+import type { CatalogClient } from '@src/externalServices/catalog/catalogClient';
+import { JobNotAbortedError } from '@src/externalServices/jobnik/errors';
 
 describe('RecordManager', function () {
   let manager: RecordManager;
@@ -15,7 +20,16 @@ describe('RecordManager', function () {
     validateAgainstServices: ReturnType<typeof vi.fn>;
     validateFootprint: ReturnType<typeof vi.fn>;
   };
-  let jobnikClient: { createIngestionJob: ReturnType<typeof vi.fn> };
+  let jobnikClient: { createIngestionJob: ReturnType<typeof vi.fn>; createDeleteJob: ReturnType<typeof vi.fn> };
+  let recordValidator: {
+    resolveRecord: ReturnType<typeof vi.fn>;
+    parseRecordUpdate: ReturnType<typeof vi.fn>;
+    validateNotBeingDeleted: ReturnType<typeof vi.fn>;
+    validateNotExtractable: ReturnType<typeof vi.fn>;
+    validateRecordUpdate: ReturnType<typeof vi.fn>;
+    validateDeletable: ReturnType<typeof vi.fn>;
+  };
+  let catalogClient: { updateRecord: ReturnType<typeof vi.fn>; changeStatus: ReturnType<typeof vi.fn> };
   let filesValidator: { resolveIngestionFiles: ReturnType<typeof vi.fn>; validateIngestionFiles: ReturnType<typeof vi.fn> };
   let productReader: { read: ReturnType<typeof vi.fn> };
   let tilesetReader: { readTileset: ReturnType<typeof vi.fn>; calculateModelPolygon: ReturnType<typeof vi.fn> };
@@ -44,6 +58,15 @@ describe('RecordManager', function () {
   const footprint = { type: 'Polygon', coordinates: [[[2.33, 48.85]]] };
   const modelPolygon = { type: 'Polygon', coordinates: [[[2.34, 48.86]]] };
   const tileset = { asset: { version: '1.0' } };
+  const record = { id: 'rec-1', productId: 'p-1', productName: 'paris', productStatus: 'UNPUBLISHED', productType: '3DPhotoRealistic' };
+  const ingestionRequest: IngestionPayload = {
+    modelPath: 'paris/data/tileset.json',
+    productShapefilePath: 'paris/shape/Product.shp',
+    metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
+    productType: '3DPhotoRealistic',
+    classification: '4',
+    region: ['France'],
+  };
 
   beforeEach(async function () {
     validator = {
@@ -51,7 +74,16 @@ describe('RecordManager', function () {
       validateAgainstServices: vi.fn().mockResolvedValue(true),
       validateFootprint: vi.fn().mockReturnValue(true),
     };
-    jobnikClient = { createIngestionJob: vi.fn().mockResolvedValue(jobResponse) };
+    jobnikClient = { createIngestionJob: vi.fn().mockResolvedValue(jobResponse), createDeleteJob: vi.fn().mockResolvedValue(jobResponse) };
+    recordValidator = {
+      resolveRecord: vi.fn().mockResolvedValue(record),
+      parseRecordUpdate: vi.fn((update: unknown) => update),
+      validateNotBeingDeleted: vi.fn().mockReturnValue(true),
+      validateNotExtractable: vi.fn().mockResolvedValue(true),
+      validateRecordUpdate: vi.fn().mockResolvedValue(true),
+      validateDeletable: vi.fn().mockReturnValue(true),
+    };
+    catalogClient = { updateRecord: vi.fn().mockResolvedValue(undefined), changeStatus: vi.fn().mockResolvedValue(undefined) };
     filesValidator = { resolveIngestionFiles: vi.fn().mockReturnValue(files), validateIngestionFiles: vi.fn().mockResolvedValue(true) };
     productReader = { read: vi.fn().mockResolvedValue({ ...product, footprint }) };
     tilesetReader = { readTileset: vi.fn().mockResolvedValue(tileset), calculateModelPolygon: vi.fn().mockReturnValue(modelPolygon) };
@@ -66,7 +98,9 @@ describe('RecordManager', function () {
       productReader as unknown as ProductReader,
       tilesetReader as unknown as TilesetReader,
       tilesetValidator as unknown as TilesetValidator,
-      jobnikClient as unknown as JobnikClient
+      jobnikClient as unknown as JobnikClient,
+      recordValidator as unknown as RecordValidator,
+      catalogClient as unknown as CatalogClient
     );
   });
 
@@ -261,28 +295,134 @@ describe('RecordManager', function () {
     });
   });
 
-  describe('deleteRecord', function () {
-    it('should return a job response', function () {
-      const result = manager.deleteRecord('rec-1');
+  describe('validateRecord', function () {
+    it('should run the ingestion checks and return valid without creating a job', async function () {
+      await expect(manager.validateRecord(ingestionRequest)).resolves.toEqual({ isValid: true });
+      expect(validator.validateAgainstServices).toHaveBeenCalledOnce();
+      expect(jobnikClient.createIngestionJob).not.toHaveBeenCalled();
+    });
 
-      expect(result.jobId).toBeTypeOf('string');
-      expect(result.status).toBeTypeOf('string');
+    it('should return the reason when a check rejects the request', async function () {
+      validator.validateFootprint.mockImplementation(() => {
+        throw new AppError('badRequest', StatusCodes.BAD_REQUEST, 'low coverage', true);
+      });
+
+      await expect(manager.validateRecord(ingestionRequest)).resolves.toEqual({ isValid: false, message: 'low coverage' });
+    });
+
+    it('should throw when a service fails', async function () {
+      validator.validateAgainstServices.mockRejectedValue(new AppError('catalog', StatusCodes.INTERNAL_SERVER_ERROR, 'catalog down', true));
+
+      await expect(manager.validateRecord(ingestionRequest)).rejects.toThrow('catalog down');
+    });
+  });
+
+  describe('canDeleteRecord', function () {
+    it('should return valid for a deletable record', async function () {
+      await expect(manager.canDeleteRecord('rec-1')).resolves.toEqual({ isValid: true });
+      expect(recordValidator.validateDeletable).toHaveBeenCalledWith(record);
+    });
+
+    it('should return the reason when the record cannot be deleted', async function () {
+      recordValidator.validateDeletable.mockImplementation(() => {
+        throw new AppError('badRequest', StatusCodes.BAD_REQUEST, 'only an UNPUBLISHED record can be deleted', true);
+      });
+
+      await expect(manager.canDeleteRecord('rec-1')).resolves.toEqual({ isValid: false, message: 'only an UNPUBLISHED record can be deleted' });
+    });
+
+    it('should return the reason when the record does not exist', async function () {
+      recordValidator.resolveRecord.mockRejectedValue(new AppError('notFound', StatusCodes.NOT_FOUND, 'missing', true));
+
+      await expect(manager.canDeleteRecord('rec-1')).resolves.toEqual({ isValid: false, message: 'missing' });
+    });
+  });
+
+  describe('deleteRecord', function () {
+    it('should set the record to BEING_DELETED and create the delete job', async function () {
+      await expect(manager.deleteRecord('rec-1')).resolves.toEqual(jobResponse);
+      expect(catalogClient.changeStatus).toHaveBeenCalledExactlyOnceWith('rec-1', 'BEING_DELETED');
+      expect(jobnikClient.createDeleteJob).toHaveBeenCalledWith({ recordId: 'rec-1', productId: 'p-1', productName: 'paris' });
+      expect(catalogClient.changeStatus.mock.invocationCallOrder[0]).toBeLessThan(jobnikClient.createDeleteJob.mock.invocationCallOrder[0] ?? 0);
+    });
+
+    it('should not change the status when the record cannot be deleted', async function () {
+      recordValidator.validateDeletable.mockImplementation(() => {
+        throw new Error('not deletable');
+      });
+
+      await expect(manager.deleteRecord('rec-1')).rejects.toThrow('not deletable');
+      expect(catalogClient.changeStatus).not.toHaveBeenCalled();
+      expect(jobnikClient.createDeleteJob).not.toHaveBeenCalled();
+    });
+
+    it('should revert the record to UNPUBLISHED when the job cannot be created', async function () {
+      jobnikClient.createDeleteJob.mockRejectedValue(new Error('jobnik down'));
+
+      await expect(manager.deleteRecord('rec-1')).rejects.toThrow('jobnik down');
+      expect(catalogClient.changeStatus).toHaveBeenLastCalledWith('rec-1', 'UNPUBLISHED');
+    });
+
+    it('should still throw the job error when the revert fails too', async function () {
+      jobnikClient.createDeleteJob.mockRejectedValue(new Error('jobnik down'));
+      catalogClient.changeStatus.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('catalog down'));
+
+      await expect(manager.deleteRecord('rec-1')).rejects.toThrow('jobnik down');
+    });
+
+    it('should keep the record BEING_DELETED when the half-created job could not be aborted', async function () {
+      jobnikClient.createDeleteJob.mockRejectedValue(new JobNotAbortedError('not aborted'));
+
+      await expect(manager.deleteRecord('rec-1')).rejects.toThrow('not aborted');
+      expect(catalogClient.changeStatus).toHaveBeenCalledExactlyOnceWith('rec-1', 'BEING_DELETED');
     });
   });
 
   describe('updateMetadata', function () {
-    it('should return an ack referencing the record id', function () {
-      const result = manager.updateMetadata('rec-1', { description: 'x' });
+    it('should validate the update and send it to the catalog', async function () {
+      const result = await manager.updateMetadata('rec-1', { description: 'x' });
 
       expect(result.message).toContain('rec-1');
+      expect(recordValidator.validateNotBeingDeleted).toHaveBeenCalledWith(record);
+      expect(recordValidator.validateNotExtractable).toHaveBeenCalledWith(record);
+      expect(recordValidator.validateRecordUpdate).toHaveBeenCalledWith(record, { description: 'x' });
+      expect(catalogClient.updateRecord).toHaveBeenCalledWith('rec-1', { description: 'x' });
+    });
+
+    it('should not update a record managed by extractable-management', async function () {
+      recordValidator.validateNotExtractable.mockRejectedValue(new Error('extractable'));
+
+      await expect(manager.updateMetadata('rec-1', { description: 'x' })).rejects.toThrow('extractable');
+      expect(catalogClient.updateRecord).not.toHaveBeenCalled();
+    });
+
+    it('should not read the record when the update is invalid', async function () {
+      recordValidator.parseRecordUpdate.mockImplementation(() => {
+        throw new Error('invalid update');
+      });
+
+      await expect(manager.updateMetadata('rec-1', { region: [] })).rejects.toThrow('invalid update');
+      expect(recordValidator.resolveRecord).not.toHaveBeenCalled();
     });
   });
 
   describe('updateStatus', function () {
-    it('should return an ack referencing the requested status', function () {
-      const result = manager.updateStatus('rec-1', { status: 'PUBLISHED' });
+    it('should validate the record and change its status in the catalog', async function () {
+      const result = await manager.updateStatus('rec-1', { status: 'PUBLISHED' });
 
       expect(result.message).toContain('PUBLISHED');
+      expect(recordValidator.validateNotBeingDeleted).toHaveBeenCalledWith(record);
+      expect(recordValidator.validateNotExtractable).toHaveBeenCalledWith(record);
+      expect(catalogClient.changeStatus).toHaveBeenCalledWith('rec-1', 'PUBLISHED');
+    });
+
+    it('should not change the status of a record that is being deleted', async function () {
+      recordValidator.validateNotBeingDeleted.mockImplementation(() => {
+        throw new Error('being deleted');
+      });
+
+      await expect(manager.updateStatus('rec-1', { status: 'UNPUBLISHED' })).rejects.toThrow('being deleted');
+      expect(catalogClient.changeStatus).not.toHaveBeenCalled();
     });
   });
 });

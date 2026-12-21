@@ -5,7 +5,7 @@ import { StatusCodes } from 'http-status-codes';
 import { AppError, type CatalogRecordResponse, type LogContext } from '@map-colonies/3d-shared';
 import { SERVICES } from '@common/constants';
 import type { ConfigType } from '@common/config';
-import type { FindRecordsPayload } from './interfaces';
+import type { FindRecordsPayload, ProductStatus, RecordUpdate } from './interfaces';
 
 @injectable()
 export class CatalogClient {
@@ -48,6 +48,42 @@ export class CatalogClient {
 
       this.logger.error({ msg: 'Something went wrong in catalog when trying to find records', logContext, err, payload });
       throw new AppError('catalog', StatusCodes.INTERNAL_SERVER_ERROR, 'Problem with catalog find', true);
+    }
+  }
+
+  public async getRecord(recordId: string): Promise<CatalogRecordResponse | undefined> {
+    const logContext = { ...this.logContext, function: this.getRecord.name };
+    this.logger.debug({ msg: 'getting a record from the catalog', logContext, recordId });
+    try {
+      const response = await axios.get<CatalogRecordResponse>(`${this.catalogUrl}/metadata/${recordId}`, {
+        validateStatus: (status) => status === StatusCodes.OK.valueOf() || status === StatusCodes.NOT_FOUND.valueOf(),
+      });
+      return response.status === StatusCodes.NOT_FOUND.valueOf() ? undefined : response.data;
+    } catch (err) {
+      this.logger.error({ msg: 'Something went wrong in catalog when getting a record', logContext, err, recordId });
+      throw new AppError('catalog', StatusCodes.INTERNAL_SERVER_ERROR, 'Problem with catalog getRecord', true);
+    }
+  }
+
+  public async updateRecord(recordId: string, update: RecordUpdate): Promise<void> {
+    const logContext = { ...this.logContext, function: this.updateRecord.name };
+    this.logger.debug({ msg: 'updating a record in the catalog', logContext, recordId, update });
+    try {
+      await axios.patch(`${this.catalogUrl}/metadata/${recordId}`, update);
+    } catch (err) {
+      this.logger.error({ msg: 'Something went wrong in catalog when updating a record', logContext, err, recordId, update });
+      throw new AppError('catalog', StatusCodes.INTERNAL_SERVER_ERROR, 'Problem with catalog updateRecord', true);
+    }
+  }
+
+  public async changeStatus(recordId: string, productStatus: ProductStatus): Promise<void> {
+    const logContext = { ...this.logContext, function: this.changeStatus.name };
+    this.logger.debug({ msg: 'changing a record status in the catalog', logContext, recordId, productStatus });
+    try {
+      await axios.patch(`${this.catalogUrl}/metadata/status/${recordId}`, { productStatus });
+    } catch (err) {
+      this.logger.error({ msg: 'Something went wrong in catalog when changing a record status', logContext, err, recordId, productStatus });
+      throw new AppError('catalog', StatusCodes.INTERNAL_SERVER_ERROR, 'Problem with catalog changeStatus', true);
     }
   }
 }

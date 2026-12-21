@@ -11,6 +11,7 @@ import {
   STORAGE_PROVIDERS,
   type JobData3D,
   type JobRecordMetadata,
+  type JobType3D,
   type Jobs3D,
   type LogContext,
   type ProductShapefileRow,
@@ -19,14 +20,17 @@ import {
 import { SERVICES } from '@common/constants';
 import type { ConfigType } from '@common/config';
 import { ARCHIVE_EXTENSION, TILESET_FILENAME } from '../../extractor/constants';
-import type { JobResponse } from '../../record/models/recordManager';
+import type { JobResponse, JobStatusResponse } from '../../record/models/recordManager';
 import type { RelativePaths } from '../../validator/interfaces';
 import type { StagePlan } from './interfaces';
+import { JobNotAbortedError } from './errors';
 import {
   ERROR_JOBNIK_CREATE_JOB,
   ERROR_JOBNIK_JOB_ABORTED,
   ERROR_JOBNIK_JOB_NOT_ABORTED,
   ERROR_JOBNIK_IN_FLIGHT_QUERY,
+  ERROR_JOBNIK_JOB_NOT_FOUND,
+  ERROR_JOBNIK_JOB_STATUS,
   IN_FLIGHT_JOB_STATUSES,
   JOBS_PAGE_SIZE,
   DEFAULT_TASK_MAX_ATTEMPTS,
@@ -96,15 +100,38 @@ export class JobnikClient {
     const logContext = { ...this.logContext, function: this.createIngestionJob.name };
     const jobData: JobData3D = { recordId, productId: metadata.productId, productName: metadata.productName };
     this.logger.info({ msg: 'creating ingestion job in Jobnik', logContext, ...jobData, modelPath: relativePaths.modelPath });
+    return this.createJob(JOB_TYPES.ingestion, jobData, this.planIngestionStages(recordId, relativePaths, metadata));
+  }
 
-    const plan = this.planIngestionStages(recordId, relativePaths, metadata);
+  public async createDeleteJob(jobData: JobData3D): Promise<JobResponse> {
+    const logContext = { ...this.logContext, function: this.createDeleteJob.name };
+    this.logger.info({ msg: 'creating delete job in Jobnik', logContext, ...jobData });
+    return this.createJob(JOB_TYPES.delete, jobData, this.planDeleteStages(jobData.recordId));
+  }
+
+  public async getJobStatus(jobId: string): Promise<JobStatusResponse> {
+    const logContext = { ...this.logContext, function: this.getJobStatus.name };
+    const { data, error, response } = await this.sdk.getApiClient().GET('/v1/jobs/{jobId}', { params: { path: { jobId: jobId as JobId } } });
+    if (error !== undefined) {
+      if (response.status === StatusCodes.NOT_FOUND.valueOf()) {
+        this.logger.error({ msg: ERROR_JOBNIK_JOB_NOT_FOUND, logContext, jobId });
+        throw new AppError('notFound', StatusCodes.NOT_FOUND, ERROR_JOBNIK_JOB_NOT_FOUND, true);
+      }
+      this.logger.error({ msg: ERROR_JOBNIK_JOB_STATUS, logContext, jobId, err: error });
+      throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, ERROR_JOBNIK_JOB_STATUS, false);
+    }
+    return { jobId: data.id, type: data.name, status: data.status, percentage: data.percentage };
+  }
+
+  private async createJob(type: JobType3D, jobData: JobData3D, plan: StagePlan[]): Promise<JobResponse> {
+    const logContext = { ...this.logContext, function: this.createJob.name };
     const producer = this.sdk.getProducer();
 
     let job: Job;
     try {
-      job = await producer.createJob({ name: JOB_TYPES.ingestion, data: jobData, userMetadata: {} });
+      job = await producer.createJob({ name: type, data: jobData, userMetadata: {} });
     } catch (err) {
-      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, ...jobData, err });
+      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, type, ...jobData, err });
       throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, ERROR_JOBNIK_CREATE_JOB, false);
     }
 
@@ -112,13 +139,14 @@ export class JobnikClient {
       const stages = await this.createStages(job.id, plan);
       await this.createTasksFromLastStage(stages);
     } catch (err) {
-      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, jobId: job.id, ...jobData, err });
-      const aborted = await this.abortJob(job.id);
-      const outcome = aborted ? ERROR_JOBNIK_JOB_ABORTED : ERROR_JOBNIK_JOB_NOT_ABORTED;
-      throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, `${ERROR_JOBNIK_CREATE_JOB}, job ${job.id} ${outcome}`, false);
+      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, type, jobId: job.id, ...jobData, err });
+      if (!(await this.abortJob(job.id))) {
+        throw new JobNotAbortedError(`${ERROR_JOBNIK_CREATE_JOB}, job ${job.id} ${ERROR_JOBNIK_JOB_NOT_ABORTED}`);
+      }
+      throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, `${ERROR_JOBNIK_CREATE_JOB}, job ${job.id} ${ERROR_JOBNIK_JOB_ABORTED}`, false);
     }
 
-    this.logger.info({ msg: 'ingestion job created', logContext, jobId: job.id, ...jobData, stages: plan.map((stage) => stage.type) });
+    this.logger.info({ msg: 'job created', logContext, type, jobId: job.id, ...jobData, stages: plan.map((stage) => stage.type) });
     return { jobId: job.id, status: job.status };
   }
 
@@ -163,6 +191,14 @@ export class JobnikClient {
       { type: STAGE_TYPES.finalize, task: { recordId, tilesetFilename, metadata } }
     );
     return plan;
+  }
+
+  private planDeleteStages(recordId: string): StagePlan[] {
+    return [
+      { type: STAGE_TYPES.deleteFiles, task: { storageProvider: STORAGE_PROVIDERS.S3, paths: [recordId] } },
+      { type: STAGE_TYPES.deleteParts, task: { recordId } },
+      { type: STAGE_TYPES.finalize, task: { recordId } },
+    ];
   }
 
   private async abortJob(jobId: JobId): Promise<boolean> {

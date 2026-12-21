@@ -45,4 +45,57 @@ describe('CatalogClient', function () {
 
     await expect(client.findRecords({ productName: 'paris' })).rejects.toThrow('Problem with catalog during findRecords');
   });
+
+  describe('getRecord', function () {
+    it('should return the record', async function () {
+      mockedAxios.get.mockResolvedValue({ status: StatusCodes.OK, data: { id: 'rec-1' } });
+
+      await expect(client.getRecord('rec-1')).resolves.toEqual({ id: 'rec-1' });
+      expect(mockedAxios.get.mock.calls[0]?.[0]).toBe('http://catalog/metadata/rec-1');
+    });
+
+    it('should return undefined when the catalog does not have the record', async function () {
+      mockedAxios.get.mockResolvedValue({ status: StatusCodes.NOT_FOUND, data: { message: 'not found' } });
+
+      await expect(client.getRecord('rec-1')).resolves.toBeUndefined();
+    });
+
+    it('should throw an AppError when the catalog service fails', async function () {
+      mockedAxios.get.mockRejectedValue(new Error('service down'));
+
+      await expect(client.getRecord('rec-1')).rejects.toThrow(AppError);
+    });
+  });
+
+  describe('updateRecord', function () {
+    it('should patch the record metadata', async function () {
+      mockedAxios.patch.mockResolvedValue({ status: StatusCodes.OK });
+
+      await client.updateRecord('rec-1', { description: 'x' });
+
+      expect(mockedAxios.patch.mock.calls[0]).toEqual(['http://catalog/metadata/rec-1', { description: 'x' }]);
+    });
+
+    it('should throw an AppError when the catalog service fails', async function () {
+      mockedAxios.patch.mockRejectedValue(new Error('service down'));
+
+      await expect(client.updateRecord('rec-1', { description: 'x' })).rejects.toThrow(AppError);
+    });
+  });
+
+  describe('changeStatus', function () {
+    it('should patch the record status', async function () {
+      mockedAxios.patch.mockResolvedValue({ status: StatusCodes.OK });
+
+      await client.changeStatus('rec-1', 'PUBLISHED' as Parameters<CatalogClient['changeStatus']>[1]);
+
+      expect(mockedAxios.patch.mock.calls[0]).toEqual(['http://catalog/metadata/status/rec-1', { productStatus: 'PUBLISHED' }]);
+    });
+
+    it('should throw an AppError when the catalog service fails', async function () {
+      mockedAxios.patch.mockRejectedValue(new Error('service down'));
+
+      await expect(client.changeStatus('rec-1', 'PUBLISHED' as Parameters<CatalogClient['changeStatus']>[1])).rejects.toThrow(AppError);
+    });
+  });
 });

@@ -58,7 +58,7 @@ export const startFakeJobnik = async (): Promise<FakeJobnik> => {
         return send(res, HTTP_CREATED, { id: 'job-1', status: 'PENDING', ...(body as object) });
       }
       if (req.method === 'GET' && path === '/v1/jobs/job-1') {
-        return send(res, HTTP_OK, { id: 'job-1', status: 'PENDING' });
+        return send(res, HTTP_OK, { id: 'job-1', name: calls.job?.name ?? '3D-Ingestion', status: 'PENDING', percentage: 0 });
       }
       if (req.method === 'POST' && path === '/v1/jobs/job-1/stage') {
         const { type } = body as { type: string };

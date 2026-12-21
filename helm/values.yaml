@@ -99,6 +99,7 @@ env:
     url:
   extractable:
     url:
+    enabled: true
   jobnik:
     url:
 

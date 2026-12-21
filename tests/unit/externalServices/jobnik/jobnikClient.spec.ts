@@ -11,6 +11,7 @@ import {
   insertPartsTaskSchema,
   insertRecordTaskSchema,
   jobDataSchema,
+  recordIdTaskSchema,
   planUploadTaskSchema,
   validateShapefilesTaskSchema,
   type JobRecordMetadata,
@@ -25,6 +26,8 @@ import {
   ERROR_JOBNIK_IN_FLIGHT_QUERY,
   ERROR_JOBNIK_JOB_ABORTED,
   ERROR_JOBNIK_JOB_NOT_ABORTED,
+  ERROR_JOBNIK_JOB_NOT_FOUND,
+  ERROR_JOBNIK_JOB_STATUS,
   DEFAULT_TASK_MAX_ATTEMPTS,
 } from '@src/externalServices/jobnik/constants';
 
@@ -324,6 +327,67 @@ describe('JobnikClient', function () {
       const client = await create();
 
       await expect(client.hasInFlightIngestionJob(product)).rejects.toThrow(ERROR_JOBNIK_IN_FLIGHT_QUERY);
+    });
+  });
+
+  describe('createDeleteJob', function () {
+    const jobData = { recordId, productId: 'P_1', productName: 'paris' };
+
+    it('should create the 3D-Delete job with its three stages in order', async function () {
+      const client = await create();
+
+      const result = await client.createDeleteJob(jobData);
+
+      expect(result).toEqual({ jobId: 'job-1', status: 'PENDING' });
+      expect(sdkMock.createJob).toHaveBeenCalledWith({ name: '3D-Delete', data: jobData, userMetadata: {} });
+      expect(jobDataSchema.safeParse(jobData).success).toBe(true);
+      expect(createdStageTypes()).toEqual([STAGE_TYPES.deleteFiles, STAGE_TYPES.deleteParts, STAGE_TYPES.finalize]);
+    });
+
+    it('should create the tasks from the last stage to the first, each matching its schema', async function () {
+      const client = await create();
+
+      await client.createDeleteJob(jobData);
+
+      expect(taskCalls().map((call) => call.type)).toEqual([STAGE_TYPES.finalize, STAGE_TYPES.deleteParts, STAGE_TYPES.deleteFiles]);
+      expect(deleteFilesTaskSchema.parse(taskOf(STAGE_TYPES.deleteFiles))).toEqual({ storageProvider: 'S3', paths: [recordId] });
+      expect(recordIdTaskSchema.parse(taskOf(STAGE_TYPES.deleteParts))).toEqual({ recordId });
+      expect(recordIdTaskSchema.parse(taskOf(STAGE_TYPES.finalize))).toEqual({ recordId });
+    });
+
+    it('should abort the job and throw 500 when creating a task fails', async function () {
+      sdkMock.createTasks.mockRejectedValueOnce(new Error('jobnik down'));
+      const client = await create();
+
+      await expect(client.createDeleteJob(jobData)).rejects.toThrow(`${ERROR_JOBNIK_CREATE_JOB}, job job-1 ${ERROR_JOBNIK_JOB_ABORTED}`);
+      expect(sdkMock.PUT).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('getJobStatus', function () {
+    it('should return the job type, status and percentage', async function () {
+      sdkMock.GET.mockResolvedValue({ data: { id: 'job-1', name: '3D-Delete', status: 'IN_PROGRESS', percentage: 40 }, response: { status: 200 } });
+      const client = await create();
+
+      await expect(client.getJobStatus('job-1')).resolves.toEqual({ jobId: 'job-1', type: '3D-Delete', status: 'IN_PROGRESS', percentage: 40 });
+      expect(sdkMock.GET).toHaveBeenCalledWith('/v1/jobs/{jobId}', { params: { path: { jobId: 'job-1' } } });
+    });
+
+    it('should throw 404 when Jobnik does not know the job', async function () {
+      sdkMock.GET.mockResolvedValue({ error: { message: 'not found' }, response: { status: StatusCodes.NOT_FOUND } });
+      const client = await create();
+
+      await expect(client.getJobStatus('job-2')).rejects.toMatchObject({ status: StatusCodes.NOT_FOUND, message: ERROR_JOBNIK_JOB_NOT_FOUND });
+    });
+
+    it('should throw 500 when Jobnik fails', async function () {
+      sdkMock.GET.mockResolvedValue({ error: { message: 'boom' }, response: { status: StatusCodes.INTERNAL_SERVER_ERROR } });
+      const client = await create();
+
+      await expect(client.getJobStatus('job-1')).rejects.toMatchObject({
+        status: StatusCodes.INTERNAL_SERVER_ERROR,
+        message: ERROR_JOBNIK_JOB_STATUS,
+      });
     });
   });
 });
