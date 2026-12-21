@@ -5,6 +5,7 @@ import { jsLogger } from '@map-colonies/js-logger';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { AppError, type Ingestion3DPayload } from '@map-colonies/3d-shared';
 import type { ConfigType } from '@common/config';
+import type { IngestionFiles } from '@src/validator/interfaces';
 import {
   FilesValidator,
   ERROR_CPG_NOT_UTF8,
@@ -32,7 +33,7 @@ const validPayload: Ingestion3DPayload = {
   productShapefilePath: share('paris/shape/Product.shp'),
   metadataShapefilePath: share('paris/shape/ShapeMetadata.shp'),
   productType: '3DPhotoRealistic',
-  classification: 'abc123',
+  classification: '4',
   region: ['France'],
 };
 
@@ -52,8 +53,24 @@ describe('FilesValidator', function () {
     await rm(pvPath, { recursive: true, force: true });
   });
 
+  async function resolveAndValidate(payload: Parameters<FilesValidator['resolveIngestionFiles']>[0]): Promise<IngestionFiles> {
+    const files = validator.resolveIngestionFiles(payload);
+    await validator.validateIngestionFiles(files);
+    return files;
+  }
+
+  it('should return true for valid ingestion files', async function () {
+    await expect(validator.validateIngestionFiles(validator.resolveIngestionFiles(validPayload))).resolves.toBe(true);
+  });
+
+  it('should reject a path outside the base path while resolving, before any file is checked', function () {
+    expect(() => validator.resolveIngestionFiles({ ...validPayload, modelPath: '\\\\other\\share\\paris\\data\\tileset.json' })).toThrow(
+      `modelPath: ${ERROR_PATH_OUTSIDE_BASE}`
+    );
+  });
+
   it('should resolve all files for a valid tileset.json ingestion', async function () {
-    const files = await validator.validateIngestionFiles(validPayload);
+    const files = await resolveAndValidate(validPayload);
 
     expect(files.modelPath).toBe(join(pvPath, 'paris/data/tileset.json'));
     expect(files.product).toEqual({
@@ -64,10 +81,11 @@ describe('FilesValidator', function () {
       cpg: join(pvPath, 'paris/shape/Product.cpg'),
     });
     expect(files.metadata.dbf).toBe(join(pvPath, 'paris/shape/ShapeMetadata.dbf'));
+    expect(files.relativePaths).toEqual({ modelPath: 'paris/data/tileset.json', metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' });
   });
 
   it('should accept share paths written with forward slashes', async function () {
-    const files = await validator.validateIngestionFiles({
+    const files = await resolveAndValidate({
       ...validPayload,
       modelPath: '//domtest/models/paris/data/tileset.json',
       productShapefilePath: '//domtest/models/paris/shape/Product.shp',
@@ -78,26 +96,26 @@ describe('FilesValidator', function () {
   });
 
   it('should reject a path that is not under the base path', async function () {
-    await expect(validator.validateIngestionFiles({ ...validPayload, modelPath: '\\\\other\\share\\paris\\data\\tileset.json' })).rejects.toThrow(
+    await expect(resolveAndValidate({ ...validPayload, modelPath: '\\\\other\\share\\paris\\data\\tileset.json' })).rejects.toThrow(
       `modelPath: ${ERROR_PATH_OUTSIDE_BASE}`
     );
   });
 
   it('should accept a valid .3tz model', async function () {
-    await expect(validator.validateIngestionFiles({ ...validPayload, modelPath: share('paris/data/model.3tz') })).resolves.toBeDefined();
+    await expect(resolveAndValidate({ ...validPayload, modelPath: share('paris/data/model.3tz') })).resolves.toBeDefined();
   });
 
   it('should accept a tileset nested deeper inside the data folder', async function () {
     await cp(join(pvPath, 'paris/data/tileset.json'), join(pvPath, 'paris/data/tiles/tileset.json'), { recursive: true });
 
-    await expect(validator.validateIngestionFiles({ ...validPayload, modelPath: share('paris/data/tiles/tileset.json') })).resolves.toBeDefined();
+    await expect(resolveAndValidate({ ...validPayload, modelPath: share('paris/data/tiles/tileset.json') })).resolves.toBeDefined();
   });
 
   it.each([
     ['modelPath', { modelPath: share('../paris/data/tileset.json') }],
     ['productShapefilePath', { productShapefilePath: share('../../etc/Product.shp') }],
   ])('should reject a %s that escapes the base path', async function (field, override) {
-    await expect(validator.validateIngestionFiles({ ...validPayload, ...override })).rejects.toThrow(`${field}: ${ERROR_PATH_OUTSIDE_BASE}`);
+    await expect(resolveAndValidate({ ...validPayload, ...override })).rejects.toThrow(`${field}: ${ERROR_PATH_OUTSIDE_BASE}`);
   });
 
   it.each([
@@ -107,14 +125,14 @@ describe('FilesValidator', function () {
     [ERROR_SHAPEFILE_NOT_IN_SHAPE, { metadataShapefilePath: share('paris/data/ShapeMetadata.shp') }],
     [ERROR_SHAPEFILES_DIFFERENT_FOLDERS, { metadataShapefilePath: share('other/shape/ShapeMetadata.shp') }],
   ])('should reject an invalid layout: %s', async function (message, override) {
-    await expect(validator.validateIngestionFiles({ ...validPayload, ...override })).rejects.toThrow(message);
+    await expect(resolveAndValidate({ ...validPayload, ...override })).rejects.toThrow(message);
   });
 
   it('should list every missing file, including shapefile sidecars', async function () {
     await rm(join(pvPath, 'paris/shape/Product.cpg'));
     await rm(join(pvPath, 'paris/shape/ShapeMetadata.shx'));
 
-    const promise = validator.validateIngestionFiles({ ...validPayload, modelPath: share('paris/data/missing.json') });
+    const promise = resolveAndValidate({ ...validPayload, modelPath: share('paris/data/missing.json') });
 
     await expect(promise).rejects.toThrow(AppError);
     await expect(promise).rejects.toThrow('missing files: paris/data/missing.json, paris/shape/Product.cpg, paris/shape/ShapeMetadata.shx');
@@ -123,19 +141,19 @@ describe('FilesValidator', function () {
   it('should reject a projected (non WGS84 geographic) .prj', async function () {
     await writeFile(join(pvPath, 'paris/shape/ShapeMetadata.prj'), UTM_PRJ);
 
-    await expect(validator.validateIngestionFiles(validPayload)).rejects.toThrow(`ShapeMetadata.prj: ${ERROR_PRJ_NOT_WGS84}`);
+    await expect(resolveAndValidate(validPayload)).rejects.toThrow(`ShapeMetadata.prj: ${ERROR_PRJ_NOT_WGS84}`);
   });
 
   it('should reject a geographic .prj on a non WGS84 datum even when it has a TOWGS84 clause', async function () {
     await writeFile(join(pvPath, 'paris/shape/Product.prj'), NTF_DATUM_PRJ);
 
-    await expect(validator.validateIngestionFiles(validPayload)).rejects.toThrow(`Product.prj: ${ERROR_PRJ_NOT_WGS84}`);
+    await expect(resolveAndValidate(validPayload)).rejects.toThrow(`Product.prj: ${ERROR_PRJ_NOT_WGS84}`);
   });
 
   it('should accept an OGC style WGS84 .prj', async function () {
     await writeFile(join(pvPath, 'paris/shape/Product.prj'), OGC_WGS84_PRJ);
 
-    await expect(validator.validateIngestionFiles(validPayload)).resolves.toBeDefined();
+    await expect(resolveAndValidate(validPayload)).resolves.toBeDefined();
   });
 
   it('should resolve upper case shapefile extensions with matching sidecars', async function () {
@@ -145,7 +163,7 @@ describe('FilesValidator', function () {
       await rename(join(shapeFolder, file), join(shapeFolder, `${file.slice(0, dot)}${file.slice(dot).toUpperCase()}`));
     }
 
-    const files = await validator.validateIngestionFiles({
+    const files = await resolveAndValidate({
       ...validPayload,
       productShapefilePath: share('paris/shape/Product.SHP'),
       metadataShapefilePath: share('paris/shape/ShapeMetadata.SHP'),
@@ -160,7 +178,7 @@ describe('FilesValidator', function () {
     await chmod(shapeFolder, 0o000);
 
     try {
-      await expect(validator.validateIngestionFiles(validPayload)).rejects.toMatchObject({ code: 'EACCES' });
+      await expect(resolveAndValidate(validPayload)).rejects.toMatchObject({ code: 'EACCES' });
     } finally {
       await chmod(shapeFolder, 0o755);
     }
@@ -169,6 +187,6 @@ describe('FilesValidator', function () {
   it('should reject a non UTF-8 .cpg', async function () {
     await writeFile(join(pvPath, 'paris/shape/Product.cpg'), 'ISO-8859-1');
 
-    await expect(validator.validateIngestionFiles(validPayload)).rejects.toThrow(`Product.cpg: ${ERROR_CPG_NOT_UTF8}`);
+    await expect(resolveAndValidate(validPayload)).rejects.toThrow(`Product.cpg: ${ERROR_CPG_NOT_UTF8}`);
   });
 });

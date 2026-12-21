@@ -1,5 +1,5 @@
 import { readFile, stat } from 'node:fs/promises';
-import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, posix, relative, resolve, sep } from 'node:path';
 import type { Logger } from '@map-colonies/js-logger';
 import { StatusCodes } from 'http-status-codes';
 import { inject, injectable } from 'tsyringe';
@@ -13,7 +13,7 @@ const WGS84_DATUM_PATTERN = /DATUM\[\s*"(D_)?WGS[\s_]?(19)?84"/i;
 
 export const DATA_FOLDER = 'data';
 export const SHAPE_FOLDER = 'shape';
-export const SHAPEFILE_SIDECAR_EXTENSIONS = ['.shp', '.shx', '.dbf', '.prj', '.cpg'] as const;
+export const SHAPEFILE_SIDECAR_EXTENSIONS = ['.shx', '.dbf', '.prj', '.cpg'] as const;
 
 export const ERROR_PATH_OUTSIDE_BASE = "path isn't in the agreed folder (base path)";
 export const ERROR_MODEL_FORMAT = 'modelPath must point to a tileset.json (.json) or a .3tz file';
@@ -42,25 +42,31 @@ export class FilesValidator {
     };
   }
 
-  public async validateIngestionFiles(payload: Ingestion3DPayload): Promise<IngestionFiles> {
-    const logContext = { ...this.logContext, function: this.validateIngestionFiles.name };
-    this.logger.info({ msg: 'ingestion files validation start', logContext, modelPath: payload.modelPath });
-
+  public resolveIngestionFiles(payload: Ingestion3DPayload): IngestionFiles {
     const modelPath = this.toMountedPath(payload.modelPath, 'modelPath');
     const productShapefilePath = this.toMountedPath(payload.productShapefilePath, 'productShapefilePath');
     const metadataShapefilePath = this.toMountedPath(payload.metadataShapefilePath, 'metadataShapefilePath');
 
-    this.validateLayout(modelPath, productShapefilePath, metadataShapefilePath);
+    return {
+      modelPath,
+      product: this.toShapefileFiles(productShapefilePath),
+      metadata: this.toShapefileFiles(metadataShapefilePath),
+      relativePaths: { modelPath: this.toRelativePath(modelPath), metadataShapefilePath: this.toRelativePath(metadataShapefilePath) },
+    };
+  }
 
-    const product = this.toShapefileFiles(productShapefilePath);
-    const metadata = this.toShapefileFiles(metadataShapefilePath);
-    await this.validateExistence([modelPath, ...this.shapefilePaths(product), ...this.shapefilePaths(metadata)]);
+  public async validateIngestionFiles(files: IngestionFiles): Promise<boolean> {
+    const logContext = { ...this.logContext, function: this.validateIngestionFiles.name };
+    this.logger.info({ msg: 'ingestion files validation start', logContext, modelPath: files.relativePaths.modelPath });
 
-    await this.validateShapefileFormat(product);
-    await this.validateShapefileFormat(metadata);
+    this.validateLayout(files.modelPath, files.product.shp, files.metadata.shp);
+    await this.validateExistence([files.modelPath, ...this.shapefilePaths(files.product), ...this.shapefilePaths(files.metadata)]);
 
-    this.logger.info({ msg: 'ingestion files are valid', logContext, modelPath: payload.modelPath });
-    return { modelPath, product, metadata };
+    await this.validateShapefileFormat(files.product);
+    await this.validateShapefileFormat(files.metadata);
+
+    this.logger.info({ msg: 'ingestion files are valid', logContext, modelPath: files.relativePaths.modelPath });
+    return true;
   }
 
   private reject(logContext: LogContext, message: string, details: Record<string, unknown>): never {
@@ -82,6 +88,10 @@ export class FilesValidator {
       this.reject(logContext, `${field}: ${ERROR_PATH_OUTSIDE_BASE}`, { path: sharePath, basePath: this.basePath });
     }
     return mountedPath;
+  }
+
+  private toRelativePath(mountedPath: string): string {
+    return relative(this.pvPath, mountedPath).split(sep).join(posix.sep);
   }
 
   private validateLayout(modelPath: string, productShapefilePath: string, metadataShapefilePath: string): void {
@@ -115,10 +125,13 @@ export class FilesValidator {
     const shpExtension = extname(shpPath);
     const base = shpPath.slice(0, -shpExtension.length);
     const isUpperCase = shpExtension === shpExtension.toUpperCase();
-    const [shp, shx, dbf, prj, cpg] = SHAPEFILE_SIDECAR_EXTENSIONS.map(
-      (extension) => `${base}${isUpperCase ? extension.toUpperCase() : extension}`
-    ) as [string, string, string, string, string];
-    return { shp, shx, dbf, prj, cpg };
+    const [shx, dbf, prj, cpg] = SHAPEFILE_SIDECAR_EXTENSIONS.map((extension) => `${base}${isUpperCase ? extension.toUpperCase() : extension}`) as [
+      string,
+      string,
+      string,
+      string,
+    ];
+    return { shp: shpPath, shx, dbf, prj, cpg };
   }
 
   private shapefilePaths(files: ShapefileFiles): string[] {

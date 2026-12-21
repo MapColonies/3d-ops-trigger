@@ -1,46 +1,76 @@
 import { jsLogger } from '@map-colonies/js-logger';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { StatusCodes } from 'http-status-codes';
-import { AppError } from '@map-colonies/3d-shared';
-import type { IFindRecordsPayload } from '@map-colonies/3d-shared';
+import { AppError, type Ingestion3DPayload, type ProductShapefileRow } from '@map-colonies/3d-shared';
 import { bboxPolygon } from '@turf/turf';
-import { ValidationManager, ERROR_METADATA_PRODUCT_ID_UNIQUE, ERROR_METADATA_PRODUCT_NAME_UNIQUE } from '@src/validator/validationManager';
+import type { FindRecordsPayload } from '@src/externalServices/catalog/interfaces';
+import {
+  ValidationManager,
+  ERROR_JOB_IN_FLIGHT,
+  ERROR_METADATA_PRODUCT_ID_UNIQUE,
+  ERROR_METADATA_PRODUCT_NAME_UNIQUE,
+} from '@src/validator/validationManager';
 import type { LookupTablesClient } from '@src/externalServices/lookupTables/lookupTablesClient';
 import type { CatalogClient } from '@src/externalServices/catalog/catalogClient';
+import type { JobnikClient } from '@src/externalServices/jobnik/jobnikClient';
 import type { ConfigType } from '@src/common/config';
 import { ERROR_FOOTPRINT_COVERAGE_FAILED, ERROR_FOOTPRINT_FAR_FROM_MODEL } from '@src/extractor/constants';
-import { buildValidPayload, buildProductIdentity } from '@tests/helpers/metadata';
+import { buildValidPayload, buildProductRow } from '@tests/helpers/metadata';
 
 const lookupStub = {
-  getClassifications: vi.fn().mockResolvedValue(['abc123']),
+  getClassifications: vi.fn().mockResolvedValue(['4']),
   getCountries: vi.fn().mockResolvedValue(['France', 'USA']),
 } as unknown as LookupTablesClient;
 
-const product = buildProductIdentity();
+const product = buildProductRow();
 const INTERSECTION_PERCENTAGE_LIMIT = 10;
-const configStub = { get: vi.fn().mockReturnValue(INTERSECTION_PERCENTAGE_LIMIT) } as unknown as ConfigType;
+const config = { get: vi.fn(() => INTERSECTION_PERCENTAGE_LIMIT) } as unknown as ConfigType;
 const modelPolygon = bboxPolygon([2.33, 48.85, 2.35, 48.87]).geometry;
 
 describe('ValidationManager', function () {
   let validator: ValidationManager;
   let catalogStub: CatalogClient;
-  let findRecords: ReturnType<typeof vi.fn<(payload: IFindRecordsPayload) => Promise<unknown[]>>>;
+  let findRecords: ReturnType<typeof vi.fn<(payload: FindRecordsPayload) => Promise<unknown[]>>>;
+  let hasInFlightIngestionJob: ReturnType<typeof vi.fn>;
+
+  const create = async (): Promise<ValidationManager> =>
+    new ValidationManager(config, await jsLogger({ enabled: false }), lookupStub, catalogStub, {
+      hasInFlightIngestionJob,
+    } as unknown as JobnikClient);
 
   beforeEach(async function () {
-    findRecords = vi.fn<(payload: IFindRecordsPayload) => Promise<unknown[]>>().mockResolvedValue([]);
+    findRecords = vi.fn<(payload: FindRecordsPayload) => Promise<unknown[]>>().mockResolvedValue([]);
+    hasInFlightIngestionJob = vi.fn().mockResolvedValue(false);
     catalogStub = { findRecords } as unknown as CatalogClient;
-    validator = new ValidationManager(configStub, await jsLogger({ enabled: false }), lookupStub, catalogStub);
+    validator = await create();
+  });
+
+  async function parseAndValidate(payload: Record<string, unknown>, identity: ProductShapefileRow): Promise<Ingestion3DPayload> {
+    const ingestionPayload = validator.parseIngestionPayload(payload);
+    await validator.validateAgainstServices(ingestionPayload, identity);
+    return ingestionPayload;
+  }
+
+  it('should return true when the request and the product are valid', async function () {
+    await expect(validator.validateAgainstServices(validator.parseIngestionPayload(buildValidPayload()), product)).resolves.toBe(true);
+  });
+
+  it('should throw 400 when an ingestion job for the product is already in progress', async function () {
+    hasInFlightIngestionJob.mockResolvedValue(true);
+
+    await expect(parseAndValidate(buildValidPayload(), product)).rejects.toThrow(ERROR_JOB_IN_FLIGHT);
+    expect(hasInFlightIngestionJob).toHaveBeenCalledWith(product);
   });
 
   it('should pass fully valid form fields and a unique product', async function () {
-    await expect(validator.validateIngestion(buildValidPayload(), product)).resolves.toBeUndefined();
+    await expect(parseAndValidate(buildValidPayload(), product)).resolves.toMatchObject({ classification: '4', region: ['France'] });
   });
 
   it('should throw 400 when a required form field is missing', async function () {
     const metadata = buildValidPayload();
     delete metadata.classification;
 
-    await expect(validator.validateIngestion(metadata, product)).rejects.toThrow(AppError);
+    await expect(parseAndValidate(metadata, product)).rejects.toThrow(AppError);
   });
 
   it('should throw 400 for an invalid productType', async function () {
@@ -48,7 +78,7 @@ describe('ValidationManager', function () {
 
     let thrown: unknown;
     try {
-      await validator.validateIngestion(metadata, product);
+      await parseAndValidate(metadata, product);
     } catch (err) {
       thrown = err;
     }
@@ -60,19 +90,21 @@ describe('ValidationManager', function () {
   it('should throw 400 when the classification is not in the lookup table', async function () {
     const metadata = { ...buildValidPayload(), classification: 'not-a-real-classification' };
 
-    await expect(validator.validateIngestion(metadata, product)).rejects.toThrow(AppError);
+    await expect(parseAndValidate(metadata, product)).rejects.toThrow(AppError);
   });
 
   it('should throw 400 listing the regions that are not in the countries lookup table', async function () {
     const metadata = { ...buildValidPayload(), region: ['France', 'Atlantis', 'Mordor'] };
 
-    await expect(validator.validateIngestion(metadata, product)).rejects.toThrow('region contains invalid values: Atlantis,Mordor');
+    await expect(parseAndValidate(metadata, product)).rejects.toThrow('region contains invalid values: Atlantis,Mordor');
   });
 
   it('should throw 400 when the product id already exists in the catalog', async function () {
-    findRecords.mockImplementation(async (payload) => Promise.resolve(payload.productId !== undefined ? [{ id: 'existing', productId: 'p-1' }] : []));
+    findRecords.mockImplementation(async (payload) =>
+      Promise.resolve(payload.productId !== undefined ? [{ id: 'existing', productId: product.productId }] : [])
+    );
 
-    await expect(validator.validateIngestion(buildValidPayload(), product)).rejects.toThrow(ERROR_METADATA_PRODUCT_ID_UNIQUE);
+    await expect(parseAndValidate(buildValidPayload(), product)).rejects.toThrow(ERROR_METADATA_PRODUCT_ID_UNIQUE);
   });
 
   it('should throw 400 when the product name already exists in the catalog', async function () {
@@ -80,13 +112,21 @@ describe('ValidationManager', function () {
       Promise.resolve(payload.productName !== undefined ? [{ id: 'existing', productName: 'paris' }] : [])
     );
 
-    await expect(validator.validateIngestion(buildValidPayload(), product)).rejects.toThrow(ERROR_METADATA_PRODUCT_NAME_UNIQUE);
+    await expect(parseAndValidate(buildValidPayload(), product)).rejects.toThrow(ERROR_METADATA_PRODUCT_NAME_UNIQUE);
+  });
+
+  it('should check the product id and name of the Product shapefile and parse the request', async function () {
+    const request = await parseAndValidate({ ...buildValidPayload(), region: [' France '] }, product);
+
+    expect(request.region).toEqual(['France']);
+    expect(findRecords).toHaveBeenCalledWith({ productName: product.productName });
+    expect(hasInFlightIngestionJob).toHaveBeenCalledWith(product);
   });
 
   it('should query the catalog by product id and by product name', async function () {
-    await validator.validateIngestion(buildValidPayload(), product);
+    await parseAndValidate(buildValidPayload(), product);
 
-    expect(findRecords).toHaveBeenCalledWith({ productId: 'p-1' });
+    expect(findRecords).toHaveBeenCalledWith({ productId: product.productId });
     expect(findRecords).toHaveBeenCalledWith({ productName: 'paris' });
   });
 
@@ -96,7 +136,7 @@ describe('ValidationManager', function () {
       ['covering a part of the model', [2.33, 48.85, 2.34, 48.87]],
       ['bigger than the model', [2.32, 48.84, 2.36, 48.88]],
     ])('should accept a footprint %s', function (_case, box) {
-      expect(() => validator.validateFootprint(bboxPolygon(box as [number, number, number, number]).geometry, modelPolygon)).not.toThrow();
+      expect(validator.validateFootprint(bboxPolygon(box as [number, number, number, number]).geometry, modelPolygon)).toBe(true);
     });
 
     it('should accept a multipolygon footprint', function () {
