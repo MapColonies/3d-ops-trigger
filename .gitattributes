@@ -5,3 +5,4 @@
 *.shx       binary
 *.dbf       binary
 *.3tz       binary
+*.tgz       binary

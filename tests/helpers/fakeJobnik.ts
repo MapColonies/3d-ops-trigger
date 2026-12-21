@@ -23,6 +23,7 @@ const send = (res: ServerResponse, status: number, body: unknown): void => {
 export interface JobnikCalls {
   job?: { name: string; data: Record<string, unknown> };
   stages: string[];
+  stageData: Record<string, unknown>[];
   tasks: { stageId: string; data: Record<string, unknown> }[];
   status?: string;
 }
@@ -39,7 +40,7 @@ export interface FakeJobnik {
 }
 
 export const startFakeJobnik = async (): Promise<FakeJobnik> => {
-  let calls: JobnikCalls = { stages: [], tasks: [] };
+  let calls: JobnikCalls = { stages: [], stageData: [], tasks: [] };
   let inFlight: unknown[] = [];
   let failTasks = false;
   const stageTypes = new Map<string, string>();
@@ -61,8 +62,9 @@ export const startFakeJobnik = async (): Promise<FakeJobnik> => {
         return send(res, HTTP_OK, { id: 'job-1', name: calls.job?.name ?? '3D-Ingestion', status: 'PENDING', percentage: 0 });
       }
       if (req.method === 'POST' && path === '/v1/jobs/job-1/stage') {
-        const { type } = body as { type: string };
+        const { type, data } = body as { type: string; data: Record<string, unknown> };
         calls.stages.push(type);
+        calls.stageData.push(data);
         const id = `stage-${calls.stages.length}`;
         stageTypes.set(id, type);
         return send(res, HTTP_CREATED, { id, type, status: 'CREATED' });
@@ -95,7 +97,7 @@ export const startFakeJobnik = async (): Promise<FakeJobnik> => {
     url: `http://127.0.0.1:${port}`,
     calls,
     reset: (inFlightJobs: unknown[] = [], options: FakeJobnikOptions = {}): void => {
-      calls = { stages: [], tasks: [] };
+      calls = { stages: [], stageData: [], tasks: [] };
       fake.calls = calls;
       inFlight = inFlightJobs;
       failTasks = options.failTasks ?? false;

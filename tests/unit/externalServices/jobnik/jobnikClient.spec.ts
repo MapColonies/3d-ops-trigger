@@ -6,14 +6,13 @@ import { StatusCodes } from 'http-status-codes';
 import {
   AppError,
   STAGE_TYPES,
-  deleteFilesTaskSchema,
-  extract3tzTaskSchema,
-  insertPartsTaskSchema,
-  insertRecordTaskSchema,
+  deleteFilesStageSchema,
+  emptyDataSchema,
+  extract3tzStageSchema,
+  finalizeIngestionStageSchema,
   jobDataSchema,
-  recordIdTaskSchema,
-  planUploadTaskSchema,
-  validateShapefilesTaskSchema,
+  metadataShapefileStageSchema,
+  uploadStageSchema,
   type JobRecordMetadata,
 } from '@map-colonies/3d-shared';
 import type { z } from 'zod';
@@ -48,13 +47,14 @@ vi.mock('@map-colonies/jobnik-sdk', () => ({
   }),
 }));
 
-const TASK_SCHEMAS: Partial<Record<string, z.ZodTypeAny>> = {
-  [STAGE_TYPES.validation]: validateShapefilesTaskSchema,
-  [STAGE_TYPES.extract3tz]: extract3tzTaskSchema,
-  [STAGE_TYPES.createUploadTasks]: planUploadTaskSchema,
-  [STAGE_TYPES.deleteExtracted3tz]: deleteFilesTaskSchema,
-  [STAGE_TYPES.insertParts]: insertPartsTaskSchema,
-  [STAGE_TYPES.finalize]: insertRecordTaskSchema,
+const STAGE_SCHEMAS: Partial<Record<string, z.ZodTypeAny>> = {
+  [STAGE_TYPES.validation]: metadataShapefileStageSchema,
+  [STAGE_TYPES.extract3tz]: extract3tzStageSchema,
+  [STAGE_TYPES.createUploadTasks]: uploadStageSchema,
+  [STAGE_TYPES.uploadFiles]: uploadStageSchema,
+  [STAGE_TYPES.deleteExtracted3tz]: deleteFilesStageSchema,
+  [STAGE_TYPES.insertParts]: metadataShapefileStageSchema,
+  [STAGE_TYPES.finalize]: finalizeIngestionStageSchema,
 };
 
 const recordId = '0b2f7f8e-4c8e-4f7c-9a52-6a1f3c2d9e10';
@@ -106,6 +106,8 @@ const taskCalls = (): { stageId: string; type: string; data: unknown }[] =>
     data: (call[2] as { data: unknown }[])[0]?.data,
   }));
 const taskOf = (type: string): unknown => taskCalls().find((call) => call.type === type)?.data;
+const stageCalls = (): { type: string; data: unknown }[] => sdkMock.createStage.mock.calls.map((call) => call[1] as { type: string; data: unknown });
+const stageOf = (type: string): unknown => stageCalls().find((call) => call.type === type)?.data;
 const taskMaxAttempts = (): Record<string, unknown> =>
   Object.fromEntries(sdkMock.createTasks.mock.calls.map((call) => [call[1] as string, (call[2] as { maxAttempts?: number }[])[0]?.maxAttempts]));
 
@@ -198,14 +200,22 @@ describe('JobnikClient', function () {
       ]);
     });
 
-    it('should create task data that matches the shared task schema of every stage', async function () {
+    it('should create stage data that matches the shared stage schema of every stage', async function () {
       const client = await create();
 
       await client.createIngestionJob(recordId, pathsOf('paris/data/model.3tz'), metadata);
 
-      const results = taskCalls().map(({ type, data }) => ({ type, valid: TASK_SCHEMAS[type]?.safeParse(data).success }));
+      const results = stageCalls().map(({ type, data }) => ({ type, valid: STAGE_SCHEMAS[type]?.safeParse(data).success }));
 
       expect(results.filter((result) => result.valid !== true)).toEqual([]);
+    });
+
+    it('should create every task with empty data, since the input is in the stage and the record id in the job', async function () {
+      const client = await create();
+
+      await client.createIngestionJob(recordId, pathsOf('paris/data/model.3tz'), metadata);
+
+      expect(taskCalls().filter(({ data }) => !emptyDataSchema.safeParse(data).success)).toEqual([]);
     });
 
     it('should upload the folder of a tileset and keep its file name', async function () {
@@ -213,15 +223,17 @@ describe('JobnikClient', function () {
 
       await client.createIngestionJob(recordId, pathsOf('paris/data/nested/root.json'), metadata);
 
-      expect(taskOf(STAGE_TYPES.createUploadTasks)).toEqual({ sourceDir: 'paris/data/nested', s3KeyPrefix: recordId });
-      expect(taskOf(STAGE_TYPES.finalize)).toMatchObject({ recordId, tilesetFilename: 'root.json' });
+      expect(stageOf(STAGE_TYPES.createUploadTasks)).toEqual({ sourceDir: 'paris/data/nested', s3KeyPrefix: recordId });
+      expect(stageOf(STAGE_TYPES.uploadFiles)).toEqual({ sourceDir: 'paris/data/nested', s3KeyPrefix: recordId });
+      expect(stageOf(STAGE_TYPES.finalize)).toMatchObject({ tilesetFilename: 'root.json' });
     });
 
-    it('should key insert-parts by the record id', async function () {
+    it('should give validation and insert-parts the ShapeMetadata path', async function () {
       const client = await create();
       await client.createIngestionJob(recordId, pathsOf('paris/data/tileset.json'), metadata);
 
-      expect(taskOf(STAGE_TYPES.insertParts)).toEqual({ recordId, metadataShapefilePath });
+      expect(stageOf(STAGE_TYPES.validation)).toEqual({ metadataShapefilePath });
+      expect(stageOf(STAGE_TYPES.insertParts)).toEqual({ metadataShapefilePath });
     });
 
     it('should extract a 3tz into a temp folder named by the record id, upload it and delete it', async function () {
@@ -229,10 +241,10 @@ describe('JobnikClient', function () {
 
       await client.createIngestionJob(recordId, pathsOf('paris/data/model.3tz'), metadata);
 
-      expect(taskOf(STAGE_TYPES.extract3tz)).toEqual({ archivePath: 'paris/data/model.3tz', tempDir: recordId });
-      expect(taskOf(STAGE_TYPES.createUploadTasks)).toEqual({ sourceDir: recordId, s3KeyPrefix: recordId });
-      expect(taskOf(STAGE_TYPES.deleteExtracted3tz)).toEqual({ storageProvider: 'FS', paths: [recordId] });
-      expect(taskOf(STAGE_TYPES.finalize)).toMatchObject({ tilesetFilename: 'tileset.json' });
+      expect(stageOf(STAGE_TYPES.extract3tz)).toEqual({ archivePath: 'paris/data/model.3tz', tempDir: recordId });
+      expect(stageOf(STAGE_TYPES.createUploadTasks)).toEqual({ sourceDir: recordId, s3KeyPrefix: recordId });
+      expect(stageOf(STAGE_TYPES.deleteExtracted3tz)).toEqual({ storageProvider: 'FS', paths: [recordId] });
+      expect(stageOf(STAGE_TYPES.finalize)).toMatchObject({ tilesetFilename: 'tileset.json' });
     });
 
     it('should not create a task for the upload-files stage', async function () {
@@ -344,15 +356,16 @@ describe('JobnikClient', function () {
       expect(createdStageTypes()).toEqual([STAGE_TYPES.deleteFiles, STAGE_TYPES.deleteParts, STAGE_TYPES.finalize]);
     });
 
-    it('should create the tasks from the last stage to the first, each matching its schema', async function () {
+    it('should give only delete-files stage data, and every task empty data, from the last stage to the first', async function () {
       const client = await create();
 
       await client.createDeleteJob(jobData);
 
+      expect(deleteFilesStageSchema.parse(stageOf(STAGE_TYPES.deleteFiles))).toEqual({ storageProvider: 'S3', paths: [recordId] });
+      expect(emptyDataSchema.parse(stageOf(STAGE_TYPES.deleteParts))).toEqual({});
+      expect(emptyDataSchema.parse(stageOf(STAGE_TYPES.finalize))).toEqual({});
       expect(taskCalls().map((call) => call.type)).toEqual([STAGE_TYPES.finalize, STAGE_TYPES.deleteParts, STAGE_TYPES.deleteFiles]);
-      expect(deleteFilesTaskSchema.parse(taskOf(STAGE_TYPES.deleteFiles))).toEqual({ storageProvider: 'S3', paths: [recordId] });
-      expect(recordIdTaskSchema.parse(taskOf(STAGE_TYPES.deleteParts))).toEqual({ recordId });
-      expect(recordIdTaskSchema.parse(taskOf(STAGE_TYPES.finalize))).toEqual({ recordId });
+      expect(taskCalls().filter(({ data }) => !emptyDataSchema.safeParse(data).success)).toEqual([]);
     });
 
     it('should abort the job and throw 500 when creating a task fails', async function () {

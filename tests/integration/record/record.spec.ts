@@ -4,7 +4,7 @@ import nock from 'nock';
 import { trace } from '@opentelemetry/api';
 import httpStatusCodes from 'http-status-codes';
 import { createRequestSender, type RequestSender } from '@map-colonies/openapi-supertest';
-import { insertRecordTaskSchema, planUploadTaskSchema } from '@map-colonies/3d-shared';
+import { finalizeIngestionStageSchema, uploadStageSchema } from '@map-colonies/3d-shared';
 import type { paths, operations } from '@openapi';
 import { getApp } from '@src/app';
 import { SERVICES } from '@common/constants';
@@ -130,14 +130,16 @@ describe('record', function () {
         expect(calls.tasks.map((task) => task.stageId)).toEqual(['stage-5', 'stage-4', 'stage-2', 'stage-1']);
 
         const recordId = calls.job?.data.recordId;
-        const [insertRecord, insertParts, planUpload, validateShapefiles] = calls.tasks.map((task) => task.data);
+        const [validation, createUploadTasks, uploadFiles, insertParts, finalize] = calls.stageData;
 
-        expect(validateShapefiles).toEqual({ recordId, metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' });
-        expect(planUpload).toEqual({ sourceDir: 'paris/data', s3KeyPrefix: recordId });
-        expect(insertParts).toEqual({ recordId, metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' });
-        expect(insertRecord).toMatchObject({ recordId, tilesetFilename: 'tileset.json', metadata: { region: ['France'], tilesVersion: '1.0' } });
-        expect(planUploadTaskSchema.safeParse(planUpload).success).toBe(true);
-        expect(insertRecordTaskSchema.safeParse(insertRecord).error).toBeUndefined();
+        expect(validation).toEqual({ metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' });
+        expect(createUploadTasks).toEqual({ sourceDir: 'paris/data', s3KeyPrefix: recordId });
+        expect(uploadFiles).toEqual(createUploadTasks);
+        expect(insertParts).toEqual({ metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' });
+        expect(finalize).toMatchObject({ tilesetFilename: 'tileset.json', metadata: { region: ['France'], tilesVersion: '1.0' } });
+        expect(uploadStageSchema.safeParse(createUploadTasks).success).toBe(true);
+        expect(finalizeIngestionStageSchema.safeParse(finalize).error).toBeUndefined();
+        expect(calls.tasks.map((task) => task.data)).toEqual([{}, {}, {}, {}]);
       });
 
       it('should return 201 and add the extraction stages for a .3tz model', async function () {
@@ -383,6 +385,8 @@ describe('record', function () {
         expect(statuses).toEqual(['BEING_DELETED']);
         expect(jobnik.calls.job).toMatchObject({ name: '3D-Delete', data: { recordId, productId: 'PRS', productName: 'paris' } });
         expect(jobnik.calls.stages).toEqual(['delete-files', 'delete-parts', 'finalize']);
+        expect(jobnik.calls.stageData).toEqual([{ storageProvider: 'S3', paths: [recordId] }, {}, {}]);
+        expect(jobnik.calls.tasks.map((task) => task.data)).toEqual([{}, {}, {}]);
       });
     });
 
