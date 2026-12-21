@@ -241,7 +241,7 @@ describe('RecordManager', function () {
       expect(tilesetReader.readTileset).not.toHaveBeenCalled();
     });
 
-    it('should not validate against the services when the tilesVer does not match the asset.version', async function () {
+    it('should not validate against the services when the Product tilesVer is not the tileset asset.version', async function () {
       tilesetValidator.validateProductTilesVersion.mockImplementation(() => {
         throw new Error('tiles version mismatch');
       });
@@ -256,6 +256,7 @@ describe('RecordManager', function () {
           region: ['France'],
         })
       ).rejects.toThrow('tiles version mismatch');
+      expect(tilesetValidator.validateProductTilesVersion).toHaveBeenCalledWith('1.1', tileset, files.modelPath);
       expect(validator.validateAgainstServices).not.toHaveBeenCalled();
       expect(jobnikClient.createIngestionJob).not.toHaveBeenCalled();
     });

@@ -10,12 +10,7 @@ import { AppError } from '@map-colonies/3d-shared';
 import { TilesetValidator } from '@src/validator/tilesetValidator';
 import { buildTileset } from '@tests/helpers/metadata';
 import { TilesetReader } from '@src/extractor/tilesetReader';
-import {
-  ASSET_VERSION_UNSUPPORTED,
-  ERROR_TILESET_ASSET_VERSION,
-  ERROR_TILESET_MISSING,
-  ERROR_TILESET_VALIDATION_FAILED,
-} from '@src/validator/constants';
+import { ERROR_TILESET_MISSING, ERROR_TILESET_VALIDATION_FAILED } from '@src/validator/constants';
 
 const FIXTURE_DATA = join(__dirname, '../../fixtures/ingestion/paris/data');
 
@@ -48,7 +43,7 @@ describe('TilesetValidator', function () {
   beforeEach(async function () {
     logger = await jsLogger({ enabled: false });
     reader = new TilesetReader(logger);
-    validator = new TilesetValidator(logger, reader);
+    validator = new TilesetValidator(logger);
     folder = await mkdtemp(join(tmpdir(), 'ops-trigger-validator-'));
     validTileset = JSON.parse(await readFile(join(FIXTURE_DATA, 'tileset.json'), 'utf-8')) as typeof validTileset;
   });
@@ -60,14 +55,6 @@ describe('TilesetValidator', function () {
 
   it.each(['tileset.json', 'model.3tz'])('should accept the fixture %s', async function (fileName) {
     await expect(validator.validate(join(FIXTURE_DATA, fileName))).resolves.toBe(true);
-  });
-
-  it('should not read the tileset itself when the validator finds no errors', async function () {
-    const readTileset = vi.spyOn(reader, 'readTileset');
-
-    await validator.validate(join(FIXTURE_DATA, 'tileset.json'));
-
-    expect(readTileset).not.toHaveBeenCalled();
   });
 
   it.each(['tileset.json', 'model.3tz'])('should reject with 400 a missing %s naming the file, not its folder', async function (fileName) {
@@ -120,76 +107,44 @@ describe('TilesetValidator', function () {
 
     await expect(promise).rejects.toMatchObject({ status: StatusCodes.BAD_REQUEST });
     await expect(promise).rejects.toThrow("TYPE_MISMATCH: The 'version' property must have type 'string', but has type 'number' (at /asset/version)");
-    await expect(promise).rejects.not.toThrow(ASSET_VERSION_UNSUPPORTED);
   });
 
-  it('should report the old asset.version first together with the problems it causes', async function () {
+  it('should reject an old tileset with only the problems the validator finds', async function () {
     const legacyTileset = { ...validTileset, asset: { version: '0.0' }, root: { ...validTileset.root, content: { url: 'tile.b3dm' } } };
     const promise = validator.validate(await write('tileset.json', JSON.stringify(legacyTileset)));
 
     await expect(promise).rejects.toMatchObject({ status: StatusCodes.BAD_REQUEST });
     await expect(promise).rejects.toThrow(
-      `${ERROR_TILESET_VALIDATION_FAILED} for tileset.json: ASSET_VERSION_UNSUPPORTED: ${ERROR_TILESET_ASSET_VERSION}, received "0.0" (at /asset/version); ` +
-        "PROPERTY_MISSING: The 'uri' property is required (at /root/content/uri)"
+      `${ERROR_TILESET_VALIDATION_FAILED} for tileset.json: PROPERTY_MISSING: The 'uri' property is required (at /root/content/uri)`
     );
-  });
-
-  it('should report a failure to read the tileset while checking the old asset.version', async function () {
-    const legacyTileset = { ...validTileset, root: { ...validTileset.root, content: { url: 'tile.b3dm' } } };
-    const path = await write('tileset.json', JSON.stringify(legacyTileset));
-    vi.spyOn(reader, 'readTileset').mockRejectedValue(
-      new AppError('badRequest', StatusCodes.BAD_REQUEST, 'tileset.json: tileset is unreadable', true)
-    );
-
-    await expect(validator.validate(path)).rejects.toThrow('tileset.json: tileset is unreadable');
   });
 
   describe('validateProductTilesVersion', function () {
-    it.each(['1.0', '1.1', '1.2', '1.0.0', '2.0', '10.3'])(
-      'should return true for a Product tilesVer equal to the asset.version %s',
-      function (version) {
-        expect(validator.validateProductTilesVersion(version, buildTileset(version), 'tileset.json')).toBe(true);
-      }
-    );
-
-    it('should compare the asset.version trimmed', function () {
-      expect(validator.validateProductTilesVersion('1.1', buildTileset(' 1.1 '), 'tileset.json')).toBe(true);
+    it.each(['1.0', '1.1', '1.0.0', '2.0'])('should return true for a Product tilesVer equal to the tileset asset.version %s', function (version) {
+      expect(validator.validateProductTilesVersion(version, buildTileset(version), 'tileset.json')).toBe(true);
     });
 
     it.each([
-      ['1.0', '1.1'],
-      ['1.0', '1.0.0'],
-    ])('should reject the Product tilesVer %s with the tileset asset.version %s as a 400', function (productVersion, assetVersion) {
-      const check = (): boolean => validator.validateProductTilesVersion(productVersion, buildTileset(assetVersion), 'tileset.json');
-
-      expect(check).toThrow(AppError);
-      expect(check).toThrow(
-        `the Product tilesVer must be the tileset asset.version, received tilesVer ${productVersion} and asset.version ${assetVersion}`
-      );
-    });
-
-    it.each([
-      ['below 1.0', '0.0', '"0.0"'],
-      ['a major version only', '1', '"1"'],
-      ['a major version below 1', '0.9.1', '"0.9.1"'],
-      ['empty', '', '""'],
-      ['not a version', 'latest', '"latest"'],
-    ])('should reject with 400 an asset.version that is %s and report the received value', function (_case, version, received) {
-      const check = (): boolean => validator.validateProductTilesVersion('1.0', buildTileset(version), join(folder, 'tileset.json'));
+      ['a different version', '1.0', '1.1'],
+      ['a longer version', '1.0', '1.0.0'],
+      ['an old version', '1.0', '0.0'],
+    ])('should reject with 400 a tileset asset.version that is %s', function (_case, productVersion, received) {
+      const check = (): boolean => validator.validateProductTilesVersion(productVersion, buildTileset(received), join(folder, 'tileset.json'));
 
       expect(check).toThrow(AppError);
       expect(check).toThrow(expect.objectContaining({ status: StatusCodes.BAD_REQUEST }));
       expect(check).toThrow(
-        `${ERROR_TILESET_VALIDATION_FAILED} for tileset.json: ASSET_VERSION_UNSUPPORTED: ${ERROR_TILESET_ASSET_VERSION}, received ${received} (at /asset/version)`
+        `${ERROR_TILESET_VALIDATION_FAILED} for tileset.json: TILES_VERSION_MISMATCH: the Product tilesVer must be the tileset asset.version, received tilesVer ${productVersion} and asset.version ${received} (at /asset/version)`
       );
     });
 
-    it('should check the asset.version of a .3tz tileset', async function () {
-      const archive = await writeArchive([['tileset.json', JSON.stringify({ ...validTileset, asset: { version: '0.0' } })]]);
+    it('should compare the asset.version of a .3tz tileset', async function () {
+      const archive = await writeArchive([['tileset.json', JSON.stringify({ ...validTileset, asset: { version: '1.1' } })]]);
       const tileset = await reader.readTileset(archive);
 
+      expect(validator.validateProductTilesVersion('1.1', tileset, archive)).toBe(true);
       expect(() => validator.validateProductTilesVersion('1.0', tileset, archive)).toThrow(
-        `${ERROR_TILESET_VALIDATION_FAILED} for model.3tz: ASSET_VERSION_UNSUPPORTED: ${ERROR_TILESET_ASSET_VERSION}, received "0.0" (at /asset/version)`
+        `${ERROR_TILESET_VALIDATION_FAILED} for model.3tz: TILES_VERSION_MISMATCH`
       );
     });
   });

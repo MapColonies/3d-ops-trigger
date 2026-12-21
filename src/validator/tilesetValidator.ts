@@ -4,17 +4,9 @@ import { StatusCodes } from 'http-status-codes';
 import { inject, injectable } from 'tsyringe';
 import { ValidationIssueSeverity, ValidationOptions, Validators, type ValidationIssue } from '3d-tiles-validator';
 import type { Tileset } from '3d-tiles-tools';
-import { AppError, tilesVersionSchema, type LogContext } from '@map-colonies/3d-shared';
+import { AppError, type LogContext } from '@map-colonies/3d-shared';
 import { SERVICES } from '@common/constants';
-import { TilesetReader } from '../extractor/tilesetReader';
-import {
-  ASSET_VERSION_UNSUPPORTED,
-  ERROR_TILES_VERSION_MISMATCH,
-  ERROR_TILESET_ASSET_VERSION,
-  ERROR_TILESET_MISSING,
-  ERROR_TILESET_VALIDATION_FAILED,
-  TILES_VERSION_MISMATCH,
-} from './constants';
+import { ERROR_TILES_VERSION_MISMATCH, ERROR_TILESET_MISSING, ERROR_TILESET_VALIDATION_FAILED, TILES_VERSION_MISMATCH } from './constants';
 import type { IssueDetails } from './interfaces';
 
 const ASSET_VERSION_PATH = '/asset/version';
@@ -24,10 +16,7 @@ export class TilesetValidator {
   private readonly logContext: LogContext;
   private readonly validationOptions = ValidationOptions.fromJson({ validateContentData: false });
 
-  public constructor(
-    @inject(SERVICES.LOGGER) private readonly logger: Logger,
-    @inject(TilesetReader) private readonly tilesetReader: TilesetReader
-  ) {
+  public constructor(@inject(SERVICES.LOGGER) private readonly logger: Logger) {
     this.logContext = {
       fileName: __filename,
       class: TilesetValidator.name,
@@ -58,7 +47,7 @@ export class TilesetValidator {
       this.logger.warn({ msg: 'tileset validation warnings', logContext, modelPath, warnings });
     }
     if (specErrors.length > 0) {
-      this.reject(logContext, modelPath, [...(await this.legacyVersionIssues(modelPath, specErrors)), ...specErrors]);
+      this.reject(logContext, modelPath, specErrors);
     }
 
     this.logger.info({ msg: 'tileset validated successfully', logContext, modelPath });
@@ -68,15 +57,11 @@ export class TilesetValidator {
   public validateProductTilesVersion(productTilesVersion: string, tileset: Tileset, modelPath: string): boolean {
     const logContext = { ...this.logContext, function: this.validateProductTilesVersion.name };
     const { version } = tileset.asset;
-    const assetVersion = tilesVersionSchema.safeParse(version);
-    if (!assetVersion.success) {
-      this.reject(logContext, modelPath, [this.toVersionIssue(version)]);
-    }
-    if (productTilesVersion !== assetVersion.data) {
+    if (version !== productTilesVersion) {
       this.reject(logContext, modelPath, [
         {
           type: TILES_VERSION_MISMATCH,
-          message: `${ERROR_TILES_VERSION_MISMATCH}, received tilesVer ${productTilesVersion} and asset.version ${assetVersion.data}`,
+          message: `${ERROR_TILES_VERSION_MISMATCH}, received tilesVer ${productTilesVersion} and asset.version ${version}`,
           path: ASSET_VERSION_PATH,
         },
       ]);
@@ -84,29 +69,8 @@ export class TilesetValidator {
     return true;
   }
 
-  private async legacyVersionIssues(modelPath: string, specErrors: IssueDetails[]): Promise<IssueDetails[]> {
-    if (specErrors.some(({ path }) => path === '')) {
-      return [];
-    }
-    const { asset } = (await this.tilesetReader.readTileset(modelPath)) as Partial<Tileset>;
-    const version = asset?.version;
-    return typeof version !== 'string' || this.isSupportedVersion(version) ? [] : [this.toVersionIssue(version)];
-  }
-
   private isMissingFile(err: unknown): boolean {
     return typeof err === 'object' && err !== null && 'code' in err && err.code === 'ENOENT';
-  }
-
-  private isSupportedVersion(version: string): boolean {
-    return tilesVersionSchema.safeParse(version).success;
-  }
-
-  private toVersionIssue(version: string): IssueDetails {
-    return {
-      type: ASSET_VERSION_UNSUPPORTED,
-      message: `${ERROR_TILESET_ASSET_VERSION}, received ${JSON.stringify(version)}`,
-      path: ASSET_VERSION_PATH,
-    };
   }
 
   private reject(logContext: LogContext, modelPath: string, errors: IssueDetails[]): never {
