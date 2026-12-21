@@ -94,17 +94,17 @@ export class JobnikClient {
 
   public async createIngestionJob(recordId: string, relativePaths: RelativePaths, metadata: JobRecordMetadata): Promise<JobResponse> {
     const logContext = { ...this.logContext, function: this.createIngestionJob.name };
-    this.logger.info({ msg: 'creating ingestion job in Jobnik', logContext, recordId, modelPath: relativePaths.modelPath });
+    const jobData: JobData3D = { recordId, productId: metadata.productId, productName: metadata.productName };
+    this.logger.info({ msg: 'creating ingestion job in Jobnik', logContext, ...jobData, modelPath: relativePaths.modelPath });
 
     const plan = this.planIngestionStages(recordId, relativePaths, metadata);
     const producer = this.sdk.getProducer();
-    const jobData: JobData3D = { recordId, productId: metadata.productId, productName: metadata.productName };
 
     let job: Job;
     try {
       job = await producer.createJob({ name: JOB_TYPES.ingestion, data: jobData, userMetadata: {} });
     } catch (err) {
-      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, recordId, err });
+      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, ...jobData, err });
       throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, ERROR_JOBNIK_CREATE_JOB, false);
     }
 
@@ -112,13 +112,13 @@ export class JobnikClient {
       const stages = await this.createStages(job.id, plan);
       await this.createTasksFromLastStage(stages);
     } catch (err) {
-      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, jobId: job.id, recordId, err });
+      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, jobId: job.id, ...jobData, err });
       const aborted = await this.abortJob(job.id);
       const outcome = aborted ? ERROR_JOBNIK_JOB_ABORTED : ERROR_JOBNIK_JOB_NOT_ABORTED;
       throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, `${ERROR_JOBNIK_CREATE_JOB}, job ${job.id} ${outcome}`, false);
     }
 
-    this.logger.info({ msg: 'ingestion job created', logContext, jobId: job.id, recordId, stages: plan.map((stage) => stage.type) });
+    this.logger.info({ msg: 'ingestion job created', logContext, jobId: job.id, ...jobData, stages: plan.map((stage) => stage.type) });
     return { jobId: job.id, status: job.status };
   }
 
