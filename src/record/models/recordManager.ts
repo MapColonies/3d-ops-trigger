@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Logger } from '@map-colonies/js-logger';
 import { inject, injectable } from 'tsyringe';
-import type { LogContext } from '@map-colonies/3d-shared';
+import { payloadFields, pickFields, productShapefileFields } from '@map-colonies/3d-shared';
+import type { Ingestion3DPayload, JobRecordMetadata, LogContext, ProductShapefileRow } from '@map-colonies/3d-shared';
 import type { components } from '@openapi';
 import { SERVICES } from '@common/constants';
 import { ValidationManager } from '../../validator/validationManager';
@@ -10,7 +11,6 @@ import { TilesetValidator } from '../../validator/tilesetValidator';
 import { ProductReader } from '../../extractor/productReader';
 import { TilesetReader } from '../../extractor/tilesetReader';
 import { JobnikClient } from '../../externalServices/jobnik/jobnikClient';
-import { toJobRecordMetadata } from './recordMetadata';
 
 export type IngestionPayload = components['schemas']['ingestionPayload'];
 export type UpdatePayload = components['schemas']['updatePayload'];
@@ -49,12 +49,12 @@ export class RecordManager {
     const tileset = await this.tilesetReader.readTileset(files.modelPath);
     const modelPolygon = this.tilesetReader.calculateModelPolygon(tileset, files.modelPath);
 
-    const product = await this.productReader.read(files.product.shp);
-    this.tilesetValidator.validateProductTilesVersion(product.tilesVersion, tileset, files.modelPath);
-    this.validator.validateFootprint(product.footprint, modelPolygon);
-    await this.validator.validateAgainstServices(ingestionPayload, product);
+    const productData = await this.productReader.read(files.product.shp);
+    this.tilesetValidator.validateProductTilesVersion(productData.tilesVersion, tileset, files.modelPath);
+    this.validator.validateFootprint(productData.footprint, modelPolygon);
+    await this.validator.validateAgainstServices(ingestionPayload, productData);
 
-    const metadata = toJobRecordMetadata(ingestionPayload, product);
+    const metadata = this.toJobRecordMetadata(ingestionPayload, productData);
 
     return this.jobnikClient.createIngestionJob(recordId, files.relativePaths, metadata);
   }
@@ -75,5 +75,12 @@ export class RecordManager {
     const logContext = { ...this.logContext, function: this.updateStatus.name };
     this.logger.info({ msg: 'updating record status', logContext, recordId: id, status: payload.status });
     return { message: `status ${payload.status} accepted for record ${id}` };
+  }
+
+  private toJobRecordMetadata(ingestionPayload: Ingestion3DPayload, productData: ProductShapefileRow): JobRecordMetadata {
+    return {
+      ...pickFields(ingestionPayload, payloadFields),
+      ...pickFields(productData, productShapefileFields),
+    };
   }
 }
