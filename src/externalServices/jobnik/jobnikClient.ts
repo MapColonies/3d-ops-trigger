@@ -126,7 +126,7 @@ export class JobnikClient {
     const producer = this.sdk.getProducer();
     const stages = [];
     for (const stage of plan) {
-      const { id: stageId } = await producer.createStage(jobId, { type: stage.type, data: {}, userMetadata: {} });
+      const { id: stageId } = await producer.createStage(jobId, { type: stage.type, data: stage.data, userMetadata: {} });
       stages.push({ stageId, stage });
     }
     return stages;
@@ -147,20 +147,20 @@ export class JobnikClient {
     const { modelPath, metadataShapefilePath } = relativePaths;
     const is3tz = extname(modelPath).toLowerCase() === ARCHIVE_EXTENSION;
     const tempDir = recordId;
-    const sourceDir = is3tz ? tempDir : posix.dirname(modelPath);
+    const upload = { sourceDir: is3tz ? tempDir : posix.dirname(modelPath), s3KeyPrefix: recordId };
     const tilesetFilename = is3tz ? TILESET_FILENAME : basename(modelPath);
 
-    const plan: StagePlan[] = [{ type: STAGE_TYPES.validation, task: { recordId, metadataShapefilePath } }];
+    const plan: StagePlan[] = [{ type: STAGE_TYPES.validation, data: { metadataShapefilePath }, task: {} }];
     if (is3tz) {
-      plan.push({ type: STAGE_TYPES.extract3tz, task: { archivePath: modelPath, tempDir } });
+      plan.push({ type: STAGE_TYPES.extract3tz, data: { archivePath: modelPath, tempDir }, task: {} });
     }
-    plan.push({ type: STAGE_TYPES.createUploadTasks, task: { sourceDir, s3KeyPrefix: recordId } }, { type: STAGE_TYPES.uploadFiles });
+    plan.push({ type: STAGE_TYPES.createUploadTasks, data: upload, task: {} }, { type: STAGE_TYPES.uploadFiles, data: upload });
     if (is3tz) {
-      plan.push({ type: STAGE_TYPES.deleteExtracted3tz, task: { storageProvider: STORAGE_PROVIDERS.FS, paths: [tempDir] } });
+      plan.push({ type: STAGE_TYPES.deleteExtracted3tz, data: { storageProvider: STORAGE_PROVIDERS.FS, paths: [tempDir] }, task: {} });
     }
     plan.push(
-      { type: STAGE_TYPES.insertParts, task: { recordId, metadataShapefilePath } },
-      { type: STAGE_TYPES.finalize, task: { recordId, tilesetFilename, metadata } }
+      { type: STAGE_TYPES.insertParts, data: { metadataShapefilePath }, task: {} },
+      { type: STAGE_TYPES.finalize, data: { tilesetFilename, metadata }, task: {} }
     );
     return plan;
   }
