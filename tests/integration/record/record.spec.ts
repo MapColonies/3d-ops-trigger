@@ -4,7 +4,7 @@ import nock from 'nock';
 import { trace } from '@opentelemetry/api';
 import httpStatusCodes from 'http-status-codes';
 import { createRequestSender, type RequestSender } from '@map-colonies/openapi-supertest';
-import { finalizeIngestionStageSchema, uploadStageSchema } from '@map-colonies/3d-shared';
+import { ingestionJobDataSchema } from '@map-colonies/3d-shared';
 import type { paths, operations } from '@openapi';
 import { getApp } from '@src/app';
 import { SERVICES } from '@common/constants';
@@ -90,16 +90,16 @@ describe('record', function () {
         expect(calls.stages).toEqual(['validation', 'create-upload-tasks', 'upload-files', 'insert-parts', 'finalize']);
         expect(calls.tasks.map((task) => task.stageId)).toEqual(['stage-5', 'stage-4', 'stage-2', 'stage-1']);
 
-        const recordId = calls.job?.data.recordId;
+        const recordId = calls.job?.data.recordId as string;
         const [validation, createUploadTasks, uploadFiles, insertParts, finalize] = calls.stageData;
 
         expect(validation).toEqual({ metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' });
-        expect(createUploadTasks).toEqual({ sourceDir: 'paris/data', s3KeyPrefix: recordId });
+        expect(createUploadTasks).toEqual({ source: 'paris/data', dest: recordId });
         expect(uploadFiles).toEqual(createUploadTasks);
         expect(insertParts).toEqual({ metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' });
-        expect(finalize).toMatchObject({ tilesetFilename: 'tileset.json', metadata: { region: ['France'], tilesVersion: '1.0' } });
-        expect(uploadStageSchema.safeParse(createUploadTasks).success).toBe(true);
-        expect(finalizeIngestionStageSchema.safeParse(finalize).error).toBeUndefined();
+        expect(finalize).toEqual({ tilesetPath: `${recordId}/tileset.json` });
+        expect(calls.job?.data.metadata).toMatchObject({ region: ['France'], tilesVersion: '1.0' });
+        expect(ingestionJobDataSchema.safeParse(calls.job?.data).error).toBeUndefined();
         expect(calls.tasks.map((task) => task.data)).toEqual([{}, {}, {}, {}]);
       });
 
