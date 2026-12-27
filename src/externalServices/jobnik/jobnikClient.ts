@@ -9,6 +9,7 @@ import {
   JOB_TYPES,
   STAGE_TYPES,
   STORAGE_PROVIDERS,
+  type IngestionJobData,
   type JobData3D,
   type JobRecordMetadata,
   type JobType3D,
@@ -98,9 +99,10 @@ export class JobnikClient {
 
   public async createIngestionJob(recordId: string, relativePaths: RelativePaths, metadata: JobRecordMetadata): Promise<JobResponse> {
     const logContext = { ...this.logContext, function: this.createIngestionJob.name };
-    const jobData: JobData3D = { recordId, productId: metadata.productId, productName: metadata.productName };
-    this.logger.info({ msg: 'creating ingestion job in Jobnik', logContext, ...jobData, modelPath: relativePaths.modelPath });
-    return this.createJob(JOB_TYPES.ingestion, jobData, this.planIngestionStages(recordId, relativePaths, metadata));
+    const jobIdentity: JobData3D = { recordId, productId: metadata.productId, productName: metadata.productName };
+    const jobData: IngestionJobData = { ...jobIdentity, metadata };
+    this.logger.info({ msg: 'creating ingestion job in Jobnik', logContext, ...jobIdentity, modelPath: relativePaths.modelPath });
+    return this.createJob(JOB_TYPES.ingestion, jobData, this.planIngestionStages(recordId, relativePaths));
   }
 
   public async createDeleteJob(jobData: JobData3D): Promise<JobResponse> {
@@ -123,15 +125,17 @@ export class JobnikClient {
     return { jobId: data.id, type: data.name, status: data.status, percentage: data.percentage };
   }
 
-  private async createJob(type: JobType3D, jobData: JobData3D, plan: StagePlan[]): Promise<JobResponse> {
+  private async createJob(type: JobType3D, jobData: JobData3D | IngestionJobData, plan: StagePlan[]): Promise<JobResponse> {
     const logContext = { ...this.logContext, function: this.createJob.name };
+    const { recordId, productId, productName } = jobData;
+    const jobIdentity: JobData3D = { recordId, productId, productName };
     const producer = this.sdk.getProducer();
 
     let job: Job;
     try {
       job = await producer.createJob({ name: type, data: jobData, userMetadata: {} });
     } catch (err) {
-      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, type, ...jobData, err });
+      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, type, ...jobIdentity, err });
       throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, ERROR_JOBNIK_CREATE_JOB, false);
     }
 
@@ -139,14 +143,14 @@ export class JobnikClient {
       const stages = await this.createStages(job.id, plan);
       await this.createTasksFromLastStage(stages);
     } catch (err) {
-      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, type, jobId: job.id, ...jobData, err });
+      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, type, jobId: job.id, ...jobIdentity, err });
       if (!(await this.abortJob(job.id))) {
         throw new JobNotAbortedError(`${ERROR_JOBNIK_CREATE_JOB}, job ${job.id} ${ERROR_JOBNIK_JOB_NOT_ABORTED}`);
       }
       throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, `${ERROR_JOBNIK_CREATE_JOB}, job ${job.id} ${ERROR_JOBNIK_JOB_ABORTED}`, false);
     }
 
-    this.logger.info({ msg: 'job created', logContext, type, jobId: job.id, ...jobData, stages: plan.map((stage) => stage.type) });
+    this.logger.info({ msg: 'job created', logContext, type, jobId: job.id, ...jobIdentity, stages: plan.map((stage) => stage.type) });
     return { jobId: job.id, status: job.status };
   }
 
@@ -171,31 +175,31 @@ export class JobnikClient {
     }
   }
 
-  private planIngestionStages(recordId: string, relativePaths: RelativePaths, metadata: JobRecordMetadata): StagePlan[] {
+  private planIngestionStages(recordId: string, relativePaths: RelativePaths): StagePlan[] {
     const { modelPath, metadataShapefilePath } = relativePaths;
     const is3tz = extname(modelPath).toLowerCase() === ARCHIVE_EXTENSION;
     const tempDir = recordId;
-    const upload = { sourceDir: is3tz ? tempDir : posix.dirname(modelPath), s3KeyPrefix: recordId };
-    const tilesetFilename = is3tz ? TILESET_FILENAME : basename(modelPath);
+    const upload = { source: is3tz ? tempDir : posix.dirname(modelPath), dest: recordId };
+    const tilesetPath = posix.join(recordId, is3tz ? TILESET_FILENAME : basename(modelPath));
 
     const plan: StagePlan[] = [{ type: STAGE_TYPES.validation, data: { metadataShapefilePath }, task: {} }];
     if (is3tz) {
-      plan.push({ type: STAGE_TYPES.extract3tz, data: { archivePath: modelPath, tempDir }, task: {} });
+      plan.push({ type: STAGE_TYPES.extract3tz, data: { source: modelPath, dest: tempDir }, task: {} });
     }
     plan.push({ type: STAGE_TYPES.createUploadTasks, data: upload, task: {} }, { type: STAGE_TYPES.uploadFiles, data: upload });
     if (is3tz) {
-      plan.push({ type: STAGE_TYPES.deleteExtracted3tz, data: { storageProvider: STORAGE_PROVIDERS.FS, paths: [tempDir] }, task: {} });
+      plan.push({ type: STAGE_TYPES.deleteExtracted3tz, data: { storageProvider: STORAGE_PROVIDERS.FS, dir: tempDir }, task: {} });
     }
     plan.push(
       { type: STAGE_TYPES.insertParts, data: { metadataShapefilePath }, task: {} },
-      { type: STAGE_TYPES.finalize, data: { tilesetFilename, metadata }, task: {} }
+      { type: STAGE_TYPES.finalize, data: { tilesetPath }, task: {} }
     );
     return plan;
   }
 
   private planDeleteStages(recordId: string): StagePlan[] {
     return [
-      { type: STAGE_TYPES.deleteFiles, data: { storageProvider: STORAGE_PROVIDERS.S3, paths: [recordId] }, task: {} },
+      { type: STAGE_TYPES.deleteFiles, data: { storageProvider: STORAGE_PROVIDERS.S3, dir: recordId }, task: {} },
       { type: STAGE_TYPES.deleteParts, data: {}, task: {} },
       { type: STAGE_TYPES.finalize, data: {}, task: {} },
     ];

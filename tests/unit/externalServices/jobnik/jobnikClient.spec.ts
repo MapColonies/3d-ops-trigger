@@ -8,11 +8,11 @@ import {
   STAGE_TYPES,
   deleteFilesStageSchema,
   emptyDataSchema,
-  extract3tzStageSchema,
   finalizeIngestionStageSchema,
+  ingestionJobDataSchema,
   jobDataSchema,
   metadataShapefileStageSchema,
-  uploadStageSchema,
+  sourceDestSchema,
   type JobRecordMetadata,
 } from '@map-colonies/3d-shared';
 import type { z } from 'zod';
@@ -49,9 +49,9 @@ vi.mock('@map-colonies/jobnik-sdk', () => ({
 
 const STAGE_SCHEMAS: Partial<Record<string, z.ZodTypeAny>> = {
   [STAGE_TYPES.validation]: metadataShapefileStageSchema,
-  [STAGE_TYPES.extract3tz]: extract3tzStageSchema,
-  [STAGE_TYPES.createUploadTasks]: uploadStageSchema,
-  [STAGE_TYPES.uploadFiles]: uploadStageSchema,
+  [STAGE_TYPES.extract3tz]: sourceDestSchema,
+  [STAGE_TYPES.createUploadTasks]: sourceDestSchema,
+  [STAGE_TYPES.uploadFiles]: sourceDestSchema,
   [STAGE_TYPES.deleteExtracted3tz]: deleteFilesStageSchema,
   [STAGE_TYPES.insertParts]: metadataShapefileStageSchema,
   [STAGE_TYPES.finalize]: finalizeIngestionStageSchema,
@@ -153,7 +153,7 @@ describe('JobnikClient', function () {
       });
     });
 
-    it('should create the job with the model and product identity', async function () {
+    it('should create the job with the product identity and the record metadata', async function () {
       const client = await create();
 
       await client.createIngestionJob(recordId, pathsOf('paris/data/tileset.json'), metadata);
@@ -161,7 +161,7 @@ describe('JobnikClient', function () {
       const job = sdkMock.createJob.mock.calls[0]?.[0] as { name: string; data: unknown };
 
       expect(job.name).toBe('3D-Ingestion');
-      expect(jobDataSchema.parse(job.data)).toEqual({ recordId, productId: 'P_1', productName: 'paris' });
+      expect(ingestionJobDataSchema.parse(job.data)).toEqual({ recordId, productId: 'P_1', productName: 'paris', metadata });
     });
 
     it('should create every stage before any task, and the tasks from the last stage to the first', async function () {
@@ -223,9 +223,9 @@ describe('JobnikClient', function () {
 
       await client.createIngestionJob(recordId, pathsOf('paris/data/nested/root.json'), metadata);
 
-      expect(stageOf(STAGE_TYPES.createUploadTasks)).toEqual({ sourceDir: 'paris/data/nested', s3KeyPrefix: recordId });
-      expect(stageOf(STAGE_TYPES.uploadFiles)).toEqual({ sourceDir: 'paris/data/nested', s3KeyPrefix: recordId });
-      expect(stageOf(STAGE_TYPES.finalize)).toMatchObject({ tilesetFilename: 'root.json' });
+      expect(stageOf(STAGE_TYPES.createUploadTasks)).toEqual({ source: 'paris/data/nested', dest: recordId });
+      expect(stageOf(STAGE_TYPES.uploadFiles)).toEqual({ source: 'paris/data/nested', dest: recordId });
+      expect(stageOf(STAGE_TYPES.finalize)).toEqual({ tilesetPath: `${recordId}/root.json` });
     });
 
     it('should give validation and insert-parts the ShapeMetadata path', async function () {
@@ -241,10 +241,10 @@ describe('JobnikClient', function () {
 
       await client.createIngestionJob(recordId, pathsOf('paris/data/model.3tz'), metadata);
 
-      expect(stageOf(STAGE_TYPES.extract3tz)).toEqual({ archivePath: 'paris/data/model.3tz', tempDir: recordId });
-      expect(stageOf(STAGE_TYPES.createUploadTasks)).toEqual({ sourceDir: recordId, s3KeyPrefix: recordId });
-      expect(stageOf(STAGE_TYPES.deleteExtracted3tz)).toEqual({ storageProvider: 'FS', paths: [recordId] });
-      expect(stageOf(STAGE_TYPES.finalize)).toMatchObject({ tilesetFilename: 'tileset.json' });
+      expect(stageOf(STAGE_TYPES.extract3tz)).toEqual({ source: 'paris/data/model.3tz', dest: recordId });
+      expect(stageOf(STAGE_TYPES.createUploadTasks)).toEqual({ source: recordId, dest: recordId });
+      expect(stageOf(STAGE_TYPES.deleteExtracted3tz)).toEqual({ storageProvider: 'FS', dir: recordId });
+      expect(stageOf(STAGE_TYPES.finalize)).toEqual({ tilesetPath: `${recordId}/tileset.json` });
     });
 
     it('should not create a task for the upload-files stage', async function () {
@@ -361,7 +361,7 @@ describe('JobnikClient', function () {
 
       await client.createDeleteJob(jobData);
 
-      expect(deleteFilesStageSchema.parse(stageOf(STAGE_TYPES.deleteFiles))).toEqual({ storageProvider: 'S3', paths: [recordId] });
+      expect(deleteFilesStageSchema.parse(stageOf(STAGE_TYPES.deleteFiles))).toEqual({ storageProvider: 'S3', dir: recordId });
       expect(emptyDataSchema.parse(stageOf(STAGE_TYPES.deleteParts))).toEqual({});
       expect(emptyDataSchema.parse(stageOf(STAGE_TYPES.finalize))).toEqual({});
       expect(taskCalls().map((call) => call.type)).toEqual([STAGE_TYPES.finalize, STAGE_TYPES.deleteParts, STAGE_TYPES.deleteFiles]);
