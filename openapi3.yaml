@@ -21,20 +21,22 @@ paths:
             schema:
               $ref: '#/components/schemas/ingestionPayload'
       responses:
-        201:
+        '201':
           description: Ingestion job created
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/jobResponse'
-        400:
+        '400':
           description: Bad Request
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/error'
-        500:
-          description: An internal or external service (lookup-tables / catalog / Jobnik) or the tileset validator failed
+        '500':
+          description: >-
+            An internal or external service (lookup-tables / catalog / Jobnik)
+            or the tileset validator failed
           content:
             application/json:
               schema:
@@ -49,19 +51,19 @@ paths:
       parameters:
         - $ref: '#/components/parameters/recordId'
       responses:
-        200:
+        '200':
           description: Delete job created
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/jobResponse'
-        400:
+        '400':
           description: Bad Request
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/error'
-        404:
+        '404':
           description: Record not found
           content:
             application/json:
@@ -81,19 +83,19 @@ paths:
             schema:
               $ref: '#/components/schemas/updatePayload'
       responses:
-        200:
+        '200':
           description: Metadata updated
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ackResponse'
-        400:
+        '400':
           description: Bad Request
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/error'
-        404:
+        '404':
           description: Record not found
           content:
             application/json:
@@ -114,19 +116,19 @@ paths:
             schema:
               $ref: '#/components/schemas/statusPayload'
       responses:
-        200:
+        '200':
           description: Status updated
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ackResponse'
-        400:
+        '400':
           description: Bad Request
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/error'
-        404:
+        '404':
           description: Record not found
           content:
             application/json:
@@ -164,18 +166,35 @@ components:
         modelPath:
           type: string
           minLength: 1
-          description: Full share path (must start with the configured base path) to the model inside the data/ folder - a tileset.json (3D Tiles) or a .3tz file (3D Tiles Archive - tileset.json at its root). The model bounding volume (region or sphere) must be covered by the product footprint above the configured intersection percentage
-          example: '\\domtest\models\paris\data\tileset.json'
+          description: >-
+            Full share path (must start with the configured base path) to the
+            model inside the data/ folder - a tileset.json (3D Tiles) or a .3tz
+            file (3D Tiles Archive - tileset.json at its root). The model
+            bounding volume (region or sphere) must be covered by the product
+            footprint above the configured intersection percentage
+          example: \\domtest\models\paris\data\tileset.json
         productShapefilePath:
           type: string
           minLength: 1
-          description: Full share path (must start with the configured base path) to the product shapefile (shape/Product.shp), a single feature, a Polygon or a MultiPolygon (the footprint), whose attributes hold the product (prodID, prodName - unique in the catalog, srsId, srsName, producer, prodSys, prodVer, prodDate) and the summary of its parts (dateStart, dateEnd, minResM, maxResM, the accuracies, sensors). .shx, .dbf, .prj (WGS84) and .cpg (UTF-8) must sit next to it
-          example: '\\domtest\models\paris\shape\Product.shp'
+          description: >-
+            Full share path (must start with the configured base path) to the
+            product shapefile (shape/Product.shp), a single feature, a Polygon
+            or a MultiPolygon (the footprint), whose attributes hold the product
+            (prodID, prodName - unique in the catalog, srsId, srsName, producer,
+            prodSys, prodVer, prodDate) and the summary of its parts (dateStart,
+            dateEnd, minResM, maxResM, the accuracies, sensors). .shx, .dbf,
+            .prj (WGS84) and .cpg (UTF-8) must sit next to it
+          example: \\domtest\models\paris\shape\Product.shp
         metadataShapefilePath:
           type: string
           minLength: 1
-          description: Full share path (must start with the configured base path) to the parts metadata shapefile (shape/ShapeMetadata.shp), one row per part, each a Polygon or a MultiPolygon, whose prodID must be the prodID of Product.shp. .shx, .dbf, .prj (WGS84) and .cpg (UTF-8) must sit next to it
-          example: '\\domtest\models\paris\shape\ShapeMetadata.shp'
+          description: >-
+            Full share path (must start with the configured base path) to the
+            parts metadata shapefile (shape/ShapeMetadata.shp), one row per
+            part, each a Polygon or a MultiPolygon, whose prodID must be the
+            prodID of Product.shp. .shx, .dbf, .prj (WGS84) and .cpg (UTF-8)
+            must sit next to it
+          example: \\domtest\models\paris\shape\ShapeMetadata.shp
         productType:
           type: string
           enum:
@@ -199,8 +218,10 @@ components:
             minLength: 1
         classification:
           type: string
-          pattern: '^[0-9]$|^[1-9][0-9]$|^(100)$'
-          description: Classification, a number between 0 and 100 that is one of the lookup-tables classification values
+          pattern: ^[0-9]$|^[1-9][0-9]$|^(100)$
+          description: >-
+            Classification, a number between 0 and 100 that is one of the
+            lookup-tables classification values
           example: '4'
         keywords:
           type: string
