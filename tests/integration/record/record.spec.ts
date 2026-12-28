@@ -161,6 +161,18 @@ describe('record', function () {
           'insert-parts',
           'finalize',
         ]);
+
+        const recordId = jobnik.calls.job?.data.recordId as string;
+
+        expect(jobnik.calls.stageData).toEqual([
+          { metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' },
+          { source: 'paris/data/model.3tz', dest: recordId },
+          { source: recordId, dest: recordId },
+          { source: recordId, dest: recordId },
+          { storageProvider: 'FS', dir: recordId },
+          { metadataShapefilePath: 'paris/shape/ShapeMetadata.shp' },
+          { tilesetPath: `${recordId}/tileset.json` },
+        ]);
       });
     });
 
