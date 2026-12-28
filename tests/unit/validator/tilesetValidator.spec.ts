@@ -124,8 +124,13 @@ describe('TilesetValidator', function () {
       expect(validator.validateProductTilesVersion(version, buildTileset(version), 'tileset.json')).toBe(true);
     });
 
+    it('should compare the asset.version trimmed, as 3d-shared trims the Product tilesVer', function () {
+      expect(validator.validateProductTilesVersion('1.1', buildTileset(' 1.1 '), 'tileset.json')).toBe(true);
+    });
+
     it.each([
       ['a different version', '1.0', '1.1'],
+      ['a different version with spaces around it', '1.0', ' 1.1 '],
       ['a longer version', '1.0', '1.0.0'],
       ['an old version', '1.0', '0.0'],
     ])('should reject with 400 a tileset asset.version that is %s', function (_case, productVersion, received) {
@@ -134,7 +139,7 @@ describe('TilesetValidator', function () {
       expect(check).toThrow(AppError);
       expect(check).toThrow(expect.objectContaining({ status: StatusCodes.BAD_REQUEST }));
       expect(check).toThrow(
-        `${ERROR_TILESET_VALIDATION_FAILED} for tileset.json: TILES_VERSION_MISMATCH: the Product tilesVer must be the tileset asset.version, received tilesVer ${productVersion} and asset.version ${received} (at /asset/version)`
+        `${ERROR_TILESET_VALIDATION_FAILED} for tileset.json: TILES_VERSION_MISMATCH: the Product tilesVer must be the tileset asset.version, received tilesVer "${productVersion}" and asset.version "${received}" (at /asset/version)`
       );
     });
 

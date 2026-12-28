@@ -57,11 +57,11 @@ export class TilesetValidator {
   public validateProductTilesVersion(productTilesVersion: string, tileset: Tileset, modelPath: string): boolean {
     const logContext = { ...this.logContext, function: this.validateProductTilesVersion.name };
     const { version } = tileset.asset;
-    if (version !== productTilesVersion) {
+    if (version.trim() !== productTilesVersion) {
       this.reject(logContext, modelPath, [
         {
           type: TILES_VERSION_MISMATCH,
-          message: `${ERROR_TILES_VERSION_MISMATCH}, received tilesVer ${productTilesVersion} and asset.version ${version}`,
+          message: `${ERROR_TILES_VERSION_MISMATCH}, received tilesVer ${JSON.stringify(productTilesVersion)} and asset.version ${JSON.stringify(version)}`,
           path: ASSET_VERSION_PATH,
         },
       ]);
