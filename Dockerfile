@@ -4,7 +4,6 @@ FROM node:24 AS build
 WORKDIR /tmp/buildApp
 
 COPY ./package*.json ./
-COPY ./vendor/ ./vendor/
 COPY .husky/ .husky/
 
 RUN npm install
@@ -22,7 +21,6 @@ ENV SERVER_PORT=8080
 WORKDIR /usr/src/app
 
 COPY --chown=node:node package*.json ./
-COPY --chown=node:node ./vendor/ ./vendor/
 COPY .husky/ .husky/
 
 RUN npm ci --only=production
