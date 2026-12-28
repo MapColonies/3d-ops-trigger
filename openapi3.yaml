@@ -34,7 +34,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/error'
         500:
-          description: An external service (lookup-tables / catalog) failed
+          description: An internal or external service (lookup-tables / catalog / Jobnik) or the tileset validator failed
           content:
             application/json:
               schema:
@@ -169,12 +169,12 @@ components:
         productShapefilePath:
           type: string
           minLength: 1
-          description: Full share path (must start with the configured base path) to the footprint shapefile (shape/Product.shp). .shx, .dbf, .prj (WGS84) and .cpg (UTF-8) must sit next to it
+          description: Full share path (must start with the configured base path) to the product shapefile (shape/Product.shp), a single feature, a Polygon or a MultiPolygon (the footprint), whose attributes hold the product (prodID, prodName - unique in the catalog, srsId, srsName, producer, prodSys, prodVer, prodDate) and the summary of its parts (dateStart, dateEnd, minResM, maxResM, the accuracies, sensors). .shx, .dbf, .prj (WGS84) and .cpg (UTF-8) must sit next to it
           example: '\\domtest\models\paris\shape\Product.shp'
         metadataShapefilePath:
           type: string
           minLength: 1
-          description: Full share path (must start with the configured base path) to the parts metadata shapefile (shape/ShapeMetadata.shp). .shx, .dbf, .prj (WGS84) and .cpg (UTF-8) must sit next to it
+          description: Full share path (must start with the configured base path) to the parts metadata shapefile (shape/ShapeMetadata.shp), one row per part, each a Polygon or a MultiPolygon, whose prodID must be the prodID of Product.shp. .shx, .dbf, .prj (WGS84) and .cpg (UTF-8) must sit next to it
           example: '\\domtest\models\paris\shape\ShapeMetadata.shp'
         productType:
           type: string
@@ -199,7 +199,9 @@ components:
             minLength: 1
         classification:
           type: string
-          pattern: '^[a-zA-Z0-9]+$'
+          pattern: '^[0-9]$|^[1-9][0-9]$|^(100)$'
+          description: Classification, a number between 0 and 100 that is one of the lookup-tables classification values
+          example: '4'
         keywords:
           type: string
       additionalProperties: false

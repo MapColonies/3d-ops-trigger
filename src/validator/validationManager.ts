@@ -1,7 +1,7 @@
 import type { Logger } from '@map-colonies/js-logger';
 import { StatusCodes } from 'http-status-codes';
 import { inject, injectable } from 'tsyringe';
-import { ingestion3DPayloadSchema, AppError, type LogContext } from '@map-colonies/3d-shared';
+import { ingestion3DPayloadSchema, AppError, type Ingestion3DPayload, type LogContext, type ProductShapefileRow } from '@map-colonies/3d-shared';
 import type { ZodError } from 'zod';
 import { area, feature, featureCollection, intersect, union } from '@turf/turf';
 import type { MultiPolygon, Polygon } from 'geojson';
@@ -10,13 +10,14 @@ import type { ConfigType } from '@common/config';
 import { ERROR_FOOTPRINT_COVERAGE_FAILED, ERROR_FOOTPRINT_FAR_FROM_MODEL } from '../extractor/constants';
 import { LookupTablesClient } from '../externalServices/lookupTables/lookupTablesClient';
 import { CatalogClient } from '../externalServices/catalog/catalogClient';
-import type { ProductIdentity } from './interfaces';
+import { JobnikClient } from '../externalServices/jobnik/jobnikClient';
 
 const FULL_COVERAGE_PERCENT = 100;
 const COVERAGE_DECIMALS = 2;
 
 export const ERROR_METADATA_PRODUCT_NAME_UNIQUE = 'product name is not unique!';
 export const ERROR_METADATA_PRODUCT_ID_UNIQUE = 'product id is not unique!';
+export const ERROR_JOB_IN_FLIGHT = 'an ingestion job for this product is already in progress';
 
 @injectable()
 export class ValidationManager {
@@ -27,7 +28,8 @@ export class ValidationManager {
     @inject(SERVICES.CONFIG) config: ConfigType,
     @inject(SERVICES.LOGGER) private readonly logger: Logger,
     @inject(LookupTablesClient) private readonly lookupTablesClient: LookupTablesClient,
-    @inject(CatalogClient) private readonly catalogClient: CatalogClient
+    @inject(CatalogClient) private readonly catalogClient: CatalogClient,
+    @inject(JobnikClient) private readonly jobnikClient: JobnikClient
   ) {
     this.intersectionPercentageLimit = config.get('validation.intersectionPercentageLimit');
     this.logContext = {
@@ -36,30 +38,36 @@ export class ValidationManager {
     };
   }
 
-  public async validateIngestion(payload: Record<string, unknown>, product: ProductIdentity): Promise<void> {
-    const logContext = { ...this.logContext, function: this.validateIngestion.name };
-    this.logger.info({ msg: 'ingestion validation start', logContext });
-
+  public parseIngestionPayload(payload: Record<string, unknown>): Ingestion3DPayload {
+    const logContext = { ...this.logContext, function: this.parseIngestionPayload.name };
     const parsed = ingestion3DPayloadSchema.safeParse(payload);
     if (!parsed.success) {
       const message = this.formatIssues(parsed.error);
       this.logger.error({ msg: 'metadata schema validation failed', logContext, issues: message });
       throw new AppError('badRequest', StatusCodes.BAD_REQUEST, message, true);
     }
+    return parsed.data;
+  }
+
+  public async validateAgainstServices(ingestionPayload: Ingestion3DPayload, product: ProductShapefileRow): Promise<boolean> {
+    const logContext = { ...this.logContext, function: this.validateAgainstServices.name };
+    this.logger.info({ msg: 'validating the ingestion against lookup-tables, catalog and Jobnik', logContext });
 
     const results = await Promise.allSettled([
-      this.validateClassification(parsed.data.classification),
-      this.validateRegion(parsed.data.region),
+      this.validateClassification(ingestionPayload.classification),
+      this.validateRegion(ingestionPayload.region),
       this.validateProductIdUnique(product.productId),
       this.validateProductNameUnique(product.productName),
+      this.validateNoInFlightJob(product),
     ]);
     const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
     if (failure) {
       throw failure.reason as Error;
     }
+    return true;
   }
 
-  public validateFootprint(footprint: Polygon | MultiPolygon, modelPolygon: Polygon): void {
+  public validateFootprint(footprint: Polygon | MultiPolygon, modelPolygon: Polygon): boolean {
     const logContext = { ...this.logContext, function: this.validateFootprint.name };
     const coverage = this.calculateCoverage(footprint, modelPolygon);
     this.logger.debug({
@@ -85,6 +93,7 @@ export class ValidationManager {
       });
       throw new AppError('badRequest', StatusCodes.BAD_REQUEST, message, true);
     }
+    return true;
   }
 
   private calculateCoverage(footprint: Polygon | MultiPolygon, modelPolygon: Polygon): number | null {
@@ -139,6 +148,14 @@ export class ValidationManager {
         existingRecordIds: records.map((record) => record.id),
       });
       throw new AppError('badRequest', StatusCodes.BAD_REQUEST, ERROR_METADATA_PRODUCT_NAME_UNIQUE, true);
+    }
+  }
+
+  private async validateNoInFlightJob(product: ProductShapefileRow): Promise<void> {
+    const logContext = { ...this.logContext, function: this.validateNoInFlightJob.name };
+    if (await this.jobnikClient.hasInFlightIngestionJob(product)) {
+      this.logger.error({ msg: ERROR_JOB_IN_FLIGHT, logContext, productId: product.productId, productName: product.productName });
+      throw new AppError('badRequest', StatusCodes.BAD_REQUEST, ERROR_JOB_IN_FLIGHT, true);
     }
   }
 

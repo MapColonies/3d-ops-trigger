@@ -25,7 +25,7 @@ describe('CatalogClient', function () {
     const records = await client.findRecords({ productName: 'paris' });
 
     expect(records).toHaveLength(1);
-    expect(records[0]?.productName).toBe('paris');
+    expect(records[0]?.id).toBe('1');
   });
 
   it('should throw an AppError when the catalog service fails', async function () {

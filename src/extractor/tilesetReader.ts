@@ -4,24 +4,20 @@ import type { Polygon } from 'geojson';
 import type { Logger } from '@map-colonies/js-logger';
 import { StatusCodes } from 'http-status-codes';
 import { inject, injectable } from 'tsyringe';
-import { TilesetError, TilesetSources, type TilesetSource } from '3d-tiles-tools';
-import {
-  AppError,
-  calculatePolygonFromTileset,
-  ERROR_BAD_FORMAT_TILESET,
-  ERROR_BOX_TILESET,
-  type LogContext,
-  type TileSetJson,
-} from '@map-colonies/3d-shared';
+import { TilesetError, TilesetSources, type Tileset, type TilesetSource } from '3d-tiles-tools';
+import { AppError, type LogContext } from '@map-colonies/3d-shared';
 import { SERVICES } from '@common/constants';
 import {
   ARCHIVE_EXTENSION,
   ERROR_3TZ_INVALID,
   ERROR_3TZ_INVALID_PREFIX,
+  ERROR_BAD_FORMAT_TILESET,
+  ERROR_BOX_TILESET,
   ERROR_TILESET_INVALID,
   ERROR_TILESET_NOT_IN_ARCHIVE,
   TILESET_FILENAME,
 } from './constants';
+import { calculatePolygonFromTileset } from './tilesetPolygon';
 
 @injectable()
 export class TilesetReader {
@@ -34,11 +30,9 @@ export class TilesetReader {
     };
   }
 
-  public async readModelPolygon(modelPath: string): Promise<Polygon> {
-    const logContext = { ...this.logContext, function: this.readModelPolygon.name };
-    this.logger.info({ msg: 'reading model polygon from tileset', logContext, modelPath });
-
-    const tileset = (await this.readTileset(modelPath)) as TileSetJson;
+  public calculateModelPolygon(tileset: Tileset, modelPath: string): Polygon {
+    const logContext = { ...this.logContext, function: this.calculateModelPolygon.name };
+    this.logger.info({ msg: 'calculating model polygon from tileset', logContext, modelPath });
 
     try {
       const modelPolygon = calculatePolygonFromTileset(tileset);
@@ -51,12 +45,12 @@ export class TilesetReader {
     }
   }
 
-  public async readTileset(modelPath: string): Promise<unknown> {
+  public async readTileset(modelPath: string): Promise<Tileset> {
     const logContext = { ...this.logContext, function: this.readTileset.name };
     const content =
       extname(modelPath).toLowerCase() === ARCHIVE_EXTENSION ? await this.readFromArchive(modelPath) : await this.readFromFile(modelPath);
     try {
-      return JSON.parse(content) as unknown;
+      return JSON.parse(content) as Tileset;
     } catch (err) {
       this.reject(logContext, `${ERROR_TILESET_INVALID}: the file is not valid JSON`, { modelPath, err });
     }

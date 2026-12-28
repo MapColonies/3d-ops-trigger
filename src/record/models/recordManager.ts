@@ -1,14 +1,16 @@
+import { randomUUID } from 'node:crypto';
 import type { Logger } from '@map-colonies/js-logger';
 import { inject, injectable } from 'tsyringe';
-import type { LogContext } from '@map-colonies/3d-shared';
+import { payloadFields, pickFields, productShapefileFields } from '@map-colonies/3d-shared';
+import type { Ingestion3DPayload, JobRecordMetadata, LogContext, ProductShapefileRow } from '@map-colonies/3d-shared';
 import type { components } from '@openapi';
 import { SERVICES } from '@common/constants';
 import { ValidationManager } from '../../validator/validationManager';
 import { FilesValidator } from '../../validator/filesValidator';
 import { TilesetValidator } from '../../validator/tilesetValidator';
-import { MetadataExtractor } from '../../extractor/metadataExtractor';
 import { ProductReader } from '../../extractor/productReader';
 import { TilesetReader } from '../../extractor/tilesetReader';
+import { JobnikClient } from '../../externalServices/jobnik/jobnikClient';
 
 export type IngestionPayload = components['schemas']['ingestionPayload'];
 export type UpdatePayload = components['schemas']['updatePayload'];
@@ -24,10 +26,10 @@ export class RecordManager {
     @inject(SERVICES.LOGGER) private readonly logger: Logger,
     @inject(ValidationManager) private readonly validator: ValidationManager,
     @inject(FilesValidator) private readonly filesValidator: FilesValidator,
-    @inject(MetadataExtractor) private readonly metadataExtractor: MetadataExtractor,
     @inject(ProductReader) private readonly productReader: ProductReader,
     @inject(TilesetReader) private readonly tilesetReader: TilesetReader,
-    @inject(TilesetValidator) private readonly tilesetValidator: TilesetValidator
+    @inject(TilesetValidator) private readonly tilesetValidator: TilesetValidator,
+    @inject(JobnikClient) private readonly jobnikClient: JobnikClient
   ) {
     this.logContext = {
       fileName: __filename,
@@ -37,17 +39,24 @@ export class RecordManager {
 
   public async createIngestion(payload: IngestionPayload): Promise<JobResponse> {
     const logContext = { ...this.logContext, function: this.createIngestion.name };
-    this.logger.info({ msg: 'creating ingestion job', logContext, modelPath: payload.modelPath });
-    const files = await this.filesValidator.validateIngestionFiles(payload);
+    const recordId = randomUUID();
+    this.logger.info({ msg: 'creating ingestion job', logContext, payload, recordId });
+
+    const ingestionPayload = this.validator.parseIngestionPayload(payload);
+    const files = this.filesValidator.resolveIngestionFiles(ingestionPayload);
+    await this.filesValidator.validateIngestionFiles(files);
     await this.tilesetValidator.validate(files.modelPath);
+    const tileset = await this.tilesetReader.readTileset(files.modelPath);
+    const modelPolygon = this.tilesetReader.calculateModelPolygon(tileset, files.modelPath);
 
-    const modelPolygon = await this.tilesetReader.readModelPolygon(files.modelPath);
+    const productData = await this.productReader.read(files.product.shp);
+    this.tilesetValidator.validateProductTilesVersion(productData.tilesVersion, tileset, files.modelPath);
+    this.validator.validateFootprint(productData.footprint, modelPolygon);
+    await this.validator.validateAgainstServices(ingestionPayload, productData);
 
-    const [footprint, metadata] = await Promise.all([this.productReader.read(files.product.shp), this.metadataExtractor.extract(files)]);
+    const metadata = this.toJobRecordMetadata(ingestionPayload, productData);
 
-    this.validator.validateFootprint(footprint, modelPolygon);
-    await this.validator.validateIngestion(payload, metadata);
-    return { jobId: 'stub-ingestion-job-id', status: 'PENDING' };
+    return this.jobnikClient.createIngestionJob(recordId, files.relativePaths, metadata);
   }
 
   public deleteRecord(id: string): JobResponse {
@@ -66,5 +75,12 @@ export class RecordManager {
     const logContext = { ...this.logContext, function: this.updateStatus.name };
     this.logger.info({ msg: 'updating record status', logContext, recordId: id, status: payload.status });
     return { message: `status ${payload.status} accepted for record ${id}` };
+  }
+
+  private toJobRecordMetadata(ingestionPayload: Ingestion3DPayload, productData: ProductShapefileRow): JobRecordMetadata {
+    return {
+      ...pickFields(ingestionPayload, payloadFields),
+      ...pickFields(productData, productShapefileFields),
+    };
   }
 }

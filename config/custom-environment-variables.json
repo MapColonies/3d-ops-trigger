@@ -7,6 +7,9 @@
       "subUrl": "LOOKUP_TABLES_SUB_URL"
     }
   },
+  "jobnik": {
+    "url": "JOBNIK_URL"
+  },
   "productReader": {
     "maxVerticesPerChunk": {
       "__name": "PRODUCT_READER_MAX_VERTICES_PER_CHUNK",

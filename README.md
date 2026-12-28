@@ -27,8 +27,6 @@ Full OpenAPI spec: [openapi3.yaml](/openapi3.yaml). Regenerate types on spec cha
 npm install
 ```
 
-> During development this service consumes `@map-colonies/3d-shared` (and, later, mc-models v2) via local `file:` links until those packages are published to npm.
-
 ## Run Locally
 
 ```bash
@@ -43,6 +41,13 @@ npm run test              # all
 npm run test:unit         # unit only
 npm run test:integration  # integration only
 ```
+
+## Jobnik stage data
+
+Each worker reads its input from the stage data, and the record from the job data. The types are in `@map-colonies/3d-shared`.
+
+- `upload-files`: the stage `{ source, dest }` is the model folder and the S3 prefix, for information only. Each task's `files: [{ source, dest }]` already holds the full paths, so the worker uses them as they are and must not join them with the stage paths.
+- `finalize`: `tilesetPath` is `<recordId>/<tileset file name>`. For a `.3tz` it is always `<recordId>/tileset.json`, because an archive without `tileset.json` at its root is rejected with 400.
 
 ## Development notes
 
