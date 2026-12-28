@@ -36,7 +36,7 @@
   "dependencies": {
     "@godaddy/terminus": "^4.12.1",
     "@map-colonies/3d-shared": "^2.0.0",
-    "@map-colonies/config": "^4.0.1",
+    "@map-colonies/config": "^4.0.2",
     "@map-colonies/error-express-handler": "^4.0.0",
     "@map-colonies/express-access-log-middleware": "^5.0.0",
     "@map-colonies/jobnik-sdk": "^1.0.1",
@@ -50,7 +50,7 @@
     "@map-colonies/tracing-utils": "^2.0.0",
     "@opentelemetry/api": "^1.9.1",
     "@turf/turf": "^7.4.0",
-    "3d-tiles-tools": "0.5.0",
+    "3d-tiles-tools": "0.5.4",
     "3d-tiles-validator": "0.6.1",
     "axios": "^1.21.0",
     "compression": "^1.8.2",
