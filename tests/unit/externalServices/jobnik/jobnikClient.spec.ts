@@ -44,7 +44,7 @@ vi.mock('@map-colonies/jobnik-sdk', () => ({
   }),
 }));
 
-const STAGE_SCHEMAS: Partial<Record<string, z.ZodTypeAny>> = {
+const STAGE_SCHEMAS: Partial<Record<string, z.AnyZodObject>> = {
   [STAGE_TYPES.validation]: metadataShapefileStageSchema,
   [STAGE_TYPES.extract3tz]: sourceDestSchema,
   [STAGE_TYPES.createUploadTasks]: sourceDestSchema,
@@ -197,15 +197,18 @@ describe('JobnikClient', function () {
       ]);
     });
 
-    it('should create stage data that matches the shared stage schema of every stage', async function () {
-      const client = await create();
+    it.each(['paris/data/tileset.json', 'paris/data/model.3tz'])(
+      'should create stage data that matches the shared stage schema of every stage, with no extra fields, for %s',
+      async function (modelPath) {
+        const client = await create();
 
-      await client.createIngestionJob(recordId, pathsOf('paris/data/model.3tz'), metadata);
+        await client.createIngestionJob(recordId, pathsOf(modelPath), metadata);
 
-      const results = stageCalls().map(({ type, data }) => ({ type, valid: STAGE_SCHEMAS[type]?.safeParse(data).success }));
+        const results = stageCalls().map(({ type, data }) => ({ type, valid: STAGE_SCHEMAS[type]?.strict().safeParse(data).success }));
 
-      expect(results.filter((result) => result.valid !== true)).toEqual([]);
-    });
+        expect(results.filter((result) => result.valid !== true)).toEqual([]);
+      }
+    );
 
     it('should create every task with empty data, since the input is in the stage and the record id in the job', async function () {
       const client = await create();
@@ -243,6 +246,17 @@ describe('JobnikClient', function () {
       expect(stageOf(STAGE_TYPES.deleteExtracted3tz)).toEqual({ storageProvider: 'FS', dir: recordId });
       expect(stageOf(STAGE_TYPES.finalize)).toEqual({ tilesetPath: `${recordId}/tileset.json` });
     });
+
+    it.each(['paris/data/model.3tz', 'paris/data/nested/model.3tz', 'paris/data/MODEL.3TZ'])(
+      'should give finalize the tileset.json path, not the archive path, for %s',
+      async function (modelPath) {
+        const client = await create();
+
+        await client.createIngestionJob(recordId, pathsOf(modelPath), metadata);
+
+        expect(stageOf(STAGE_TYPES.finalize)).toEqual({ tilesetPath: `${recordId}/tileset.json` });
+      }
+    );
 
     it('should not create a task for the upload-files stage', async function () {
       const client = await create();
