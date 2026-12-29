@@ -14,9 +14,11 @@ import { ProductReader } from '../../extractor/productReader';
 import { TilesetReader } from '../../extractor/tilesetReader';
 import { JobnikClient } from '../../externalServices/jobnik/jobnikClient';
 import { CatalogClient } from '../../externalServices/catalog/catalogClient';
+import type { ParsedValidationPayload } from '../../validator/schemas';
 import type { PreparedIngestion } from '../interfaces';
 
 export type IngestionPayload = components['schemas']['ingestionPayload'];
+export type ValidationPayload = components['schemas']['validationPayload'];
 export type UpdatePayload = components['schemas']['updatePayload'];
 export type StatusPayload = components['schemas']['statusPayload'];
 export type JobResponse = components['schemas']['jobResponse'];
@@ -49,17 +51,18 @@ export class RecordManager {
     const recordId = randomUUID();
     this.logger.info({ msg: 'creating ingestion job', logContext, payload, recordId });
 
-    const { relativePaths, metadata } = await this.prepareIngestion(payload);
+    const ingestionPayload = this.validator.parseIngestionPayload(payload);
+    const { relativePaths, productData } = await this.prepareIngestion(ingestionPayload);
 
-    return this.jobnikClient.createIngestionJob(recordId, relativePaths, metadata);
+    return this.jobnikClient.createIngestionJob(recordId, relativePaths, this.toJobRecordMetadata(ingestionPayload, productData));
   }
 
-  public async checkIngestion(payload: IngestionPayload): Promise<ValidationResponse> {
+  public async checkIngestion(payload: ValidationPayload): Promise<ValidationResponse> {
     const logContext = { ...this.logContext, function: this.checkIngestion.name };
     this.logger.info({ msg: 'checking ingestion request', logContext, payload });
 
     try {
-      await this.prepareIngestion(payload);
+      await this.prepareIngestion(this.validator.parseValidationPayload(payload));
     } catch (err) {
       if (err instanceof AppError && err.status < StatusCodes.INTERNAL_SERVER_ERROR.valueOf()) {
         this.logger.info({ msg: 'ingestion request is not valid', logContext, payload, reason: err.message });
@@ -104,9 +107,8 @@ export class RecordManager {
     return { message: `status ${payload.status} set for record ${recordId}` };
   }
 
-  private async prepareIngestion(payload: IngestionPayload): Promise<PreparedIngestion> {
-    const ingestionPayload = this.validator.parseIngestionPayload(payload);
-    const files = this.filesValidator.resolveIngestionFiles(ingestionPayload);
+  private async prepareIngestion(payload: ParsedValidationPayload): Promise<PreparedIngestion> {
+    const files = this.filesValidator.resolveIngestionFiles(payload);
     await this.filesValidator.validateIngestionFiles(files);
     await this.tilesetValidator.validate(files.modelPath);
     const tileset = await this.tilesetReader.readTileset(files.modelPath);
@@ -115,9 +117,9 @@ export class RecordManager {
     const productData = await this.productReader.read(files.product.shp);
     this.tilesetValidator.validateProductTilesVersion(productData.tilesVersion, tileset, files.modelPath);
     this.validator.validateFootprint(productData.footprint, modelPolygon);
-    await this.validator.validateAgainstServices(ingestionPayload, productData);
+    await this.validator.validateAgainstServices(payload, productData);
 
-    return { relativePaths: files.relativePaths, metadata: this.toJobRecordMetadata(ingestionPayload, productData) };
+    return { relativePaths: files.relativePaths, productData };
   }
 
   private toJobRecordMetadata(ingestionPayload: Ingestion3DPayload, productData: ProductShapefileRow): JobRecordMetadata {
