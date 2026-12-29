@@ -129,7 +129,7 @@ export class RecordValidator {
         productName,
         existingRecordIds: others.map((existing) => existing.id),
       });
-      throw new AppError('badRequest', StatusCodes.BAD_REQUEST, ERROR_METADATA_PRODUCT_NAME_UNIQUE, true);
+      throw new AppError('conflict', StatusCodes.CONFLICT, ERROR_METADATA_PRODUCT_NAME_UNIQUE, true);
     }
     return true;
   }
