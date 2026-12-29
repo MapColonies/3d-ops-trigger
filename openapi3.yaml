@@ -33,6 +33,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/error'
+        409:
+          description: The product id or name already exists in the catalog, or the product is already being ingested
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
         500:
           description: An internal or external service (lookup-tables / catalog / Jobnik) or the tileset validator failed
           content:

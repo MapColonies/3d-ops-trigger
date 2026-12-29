@@ -55,10 +55,13 @@ describe('ValidationManager', function () {
     await expect(validator.validateAgainstServices(validator.parseIngestionPayload(buildValidPayload()), product)).resolves.toBe(true);
   });
 
-  it('should throw 400 when an ingestion job for the product is already in progress', async function () {
+  it('should throw 409 when an ingestion job for the product is already in progress', async function () {
     hasInFlightIngestionJob.mockResolvedValue(true);
 
-    await expect(parseAndValidate(buildValidPayload(), product)).rejects.toThrow(ERROR_JOB_IN_FLIGHT);
+    await expect(parseAndValidate(buildValidPayload(), product)).rejects.toMatchObject({
+      status: StatusCodes.CONFLICT,
+      message: ERROR_JOB_IN_FLIGHT,
+    });
     expect(hasInFlightIngestionJob).toHaveBeenCalledWith(product);
   });
 
@@ -127,20 +130,26 @@ describe('ValidationManager', function () {
     await expect(parseAndValidate(metadata, product)).rejects.toThrow('region contains invalid values: Atlantis,Mordor');
   });
 
-  it('should throw 400 when the product id already exists in the catalog', async function () {
+  it('should throw 409 when the product id already exists in the catalog', async function () {
     findRecords.mockImplementation(async (payload) =>
       Promise.resolve(payload.productId !== undefined ? [{ id: 'existing', productId: product.productId }] : [])
     );
 
-    await expect(parseAndValidate(buildValidPayload(), product)).rejects.toThrow(ERROR_METADATA_PRODUCT_ID_UNIQUE);
+    await expect(parseAndValidate(buildValidPayload(), product)).rejects.toMatchObject({
+      status: StatusCodes.CONFLICT,
+      message: ERROR_METADATA_PRODUCT_ID_UNIQUE,
+    });
   });
 
-  it('should throw 400 when the product name already exists in the catalog', async function () {
+  it('should throw 409 when the product name already exists in the catalog', async function () {
     findRecords.mockImplementation(async (payload) =>
       Promise.resolve(payload.productName !== undefined ? [{ id: 'existing', productName: 'paris' }] : [])
     );
 
-    await expect(parseAndValidate(buildValidPayload(), product)).rejects.toThrow(ERROR_METADATA_PRODUCT_NAME_UNIQUE);
+    await expect(parseAndValidate(buildValidPayload(), product)).rejects.toMatchObject({
+      status: StatusCodes.CONFLICT,
+      message: ERROR_METADATA_PRODUCT_NAME_UNIQUE,
+    });
   });
 
   it('should check the product id and name of the Product shapefile and parse the request', async function () {

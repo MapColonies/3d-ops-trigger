@@ -147,7 +147,7 @@ export class ValidationManager {
         productId,
         existingRecordIds: records.map((record) => record.id),
       });
-      throw new AppError('badRequest', StatusCodes.BAD_REQUEST, ERROR_METADATA_PRODUCT_ID_UNIQUE, true);
+      throw new AppError('conflict', StatusCodes.CONFLICT, ERROR_METADATA_PRODUCT_ID_UNIQUE, true);
     }
   }
 
@@ -163,7 +163,7 @@ export class ValidationManager {
         productName,
         existingRecordIds: records.map((record) => record.id),
       });
-      throw new AppError('badRequest', StatusCodes.BAD_REQUEST, ERROR_METADATA_PRODUCT_NAME_UNIQUE, true);
+      throw new AppError('conflict', StatusCodes.CONFLICT, ERROR_METADATA_PRODUCT_NAME_UNIQUE, true);
     }
   }
 
@@ -171,7 +171,7 @@ export class ValidationManager {
     const logContext = { ...this.logContext, function: this.validateNoInFlightJob.name };
     if (await this.jobnikClient.hasInFlightIngestionJob(product)) {
       this.logger.error({ msg: ERROR_JOB_IN_FLIGHT, logContext, productId: product.productId, productName: product.productName });
-      throw new AppError('badRequest', StatusCodes.BAD_REQUEST, ERROR_JOB_IN_FLIGHT, true);
+      throw new AppError('conflict', StatusCodes.CONFLICT, ERROR_JOB_IN_FLIGHT, true);
     }
   }
 

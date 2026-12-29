@@ -217,18 +217,18 @@ describe('record', function () {
         expect(response.body).toHaveProperty('message', expect.stringContaining("isn't in the agreed folder"));
       });
 
-      it('should return 400 when the product already exists in the catalog', async function () {
+      it('should return 409 when the product already exists in the catalog', async function () {
         mockLookupTables();
         mockCatalogFind([{ id: 'existing', productId: 'PRS', productName: 'paris' }]);
 
         const response = await requestSender.createRecord({ requestBody: ingestionPayload });
 
         expect(response).toSatisfyApiSpec();
-        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+        expect(response.status).toBe(httpStatusCodes.CONFLICT);
         expect(response.body).toHaveProperty('message', 'product id is not unique!');
       });
 
-      it('should return 400 when an ingestion job for the product is already running', async function () {
+      it('should return 409 when an ingestion job for the product is already running', async function () {
         mockLookupTables();
         mockCatalogFind();
         jobnik.reset([{ id: 'job-0', status: 'IN_PROGRESS', data: { productId: 'other', productName: 'paris' } }]);
@@ -236,7 +236,7 @@ describe('record', function () {
         const response = await requestSender.createRecord({ requestBody: ingestionPayload });
 
         expect(response).toSatisfyApiSpec();
-        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+        expect(response.status).toBe(httpStatusCodes.CONFLICT);
         expect(response.body).toHaveProperty('message', ERROR_JOB_IN_FLIGHT);
         expect(jobnik.calls.job).toBeUndefined();
       });

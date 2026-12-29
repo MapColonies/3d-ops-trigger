@@ -188,6 +188,15 @@ export interface operations {
           'application/json': components['schemas']['error'];
         };
       };
+      /** @description The product id or name already exists in the catalog, or the product is already being ingested */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
       /** @description An internal or external service (lookup-tables / catalog / Jobnik) or the tileset validator failed */
       500: {
         headers: {
