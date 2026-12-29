@@ -6,6 +6,7 @@ const HTTP_CREATED = 201;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_INTERNAL_SERVER_ERROR = 500;
+const HTTP_NOT_IMPLEMENTED = 501;
 
 const readBody = async (req: IncomingMessage): Promise<unknown> => {
   const chunks: Buffer[] = [];
@@ -32,6 +33,7 @@ export interface JobnikCalls {
 export interface FakeJobnikOptions {
   failTasks?: boolean;
   failJobStatus?: boolean;
+  dropJobStatus?: boolean;
 }
 
 export interface FakeJobnik {
@@ -46,6 +48,7 @@ export const startFakeJobnik = async (): Promise<FakeJobnik> => {
   let existingJobs: unknown[] = [];
   let failTasks = false;
   let failJobStatus = false;
+  let dropJobStatus = false;
   const stageTypes = new Map<string, string>();
 
   const server: Server = createServer((req, res) => {
@@ -64,12 +67,19 @@ export const startFakeJobnik = async (): Promise<FakeJobnik> => {
       if (req.method === 'GET' && path === '/v1/jobs/job-1') {
         return send(res, HTTP_OK, { id: 'job-1', status: 'PENDING' });
       }
+      const isJobRequest = req.method === 'GET' && /^\/v1\/jobs\/[^/]+$/.test(path);
       const requestedJob = existingJobs.find((job) => path === `/v1/jobs/${(job as { id: string }).id}`);
-      if (req.method === 'GET' && requestedJob !== undefined && failJobStatus) {
+      if (isJobRequest && dropJobStatus) {
+        return void req.socket.destroy();
+      }
+      if (isJobRequest && failJobStatus) {
         return send(res, HTTP_INTERNAL_SERVER_ERROR, { message: 'jobnik failed' });
       }
-      if (req.method === 'GET' && requestedJob !== undefined) {
+      if (isJobRequest && requestedJob !== undefined) {
         return send(res, HTTP_OK, requestedJob);
+      }
+      if (isJobRequest) {
+        return send(res, HTTP_NOT_FOUND, { message: 'job not found' });
       }
       if (req.method === 'POST' && path === '/v1/jobs/job-1/stage') {
         const { type, data } = body as { type: string; data: Record<string, unknown> };
@@ -96,7 +106,7 @@ export const startFakeJobnik = async (): Promise<FakeJobnik> => {
         }
         return send(res, HTTP_CREATED, []);
       }
-      send(res, HTTP_NOT_FOUND, { message: `unexpected ${req.method} ${path}` });
+      send(res, HTTP_NOT_IMPLEMENTED, { message: `unexpected ${req.method} ${path}` });
     })();
   });
 
@@ -112,6 +122,7 @@ export const startFakeJobnik = async (): Promise<FakeJobnik> => {
       existingJobs = jobs;
       failTasks = options.failTasks ?? false;
       failJobStatus = options.failJobStatus ?? false;
+      dropJobStatus = options.dropJobStatus ?? false;
       stageTypes.clear();
     },
     close: async (): Promise<void> => new Promise((resolve) => server.close(() => resolve())),

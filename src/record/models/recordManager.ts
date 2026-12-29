@@ -17,7 +17,6 @@ export type UpdatePayload = components['schemas']['updatePayload'];
 export type StatusPayload = components['schemas']['statusPayload'];
 export type JobResponse = components['schemas']['jobResponse'];
 export type AckResponse = components['schemas']['ackResponse'];
-export type JobStatusResponse = components['schemas']['jobStatusResponse'];
 
 @injectable()
 export class RecordManager {

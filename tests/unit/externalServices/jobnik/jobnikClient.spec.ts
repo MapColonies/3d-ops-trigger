@@ -381,8 +381,21 @@ describe('JobnikClient', function () {
       await expect(client.getJobStatus('job-1')).rejects.toMatchObject({ status: StatusCodes.NOT_FOUND, message: ERROR_JOBNIK_JOB_NOT_FOUND });
     });
 
-    it('should throw 500 when Jobnik fails', async function () {
-      sdkMock.GET.mockResolvedValue({ error: { message: 'boom' }, response: { status: StatusCodes.INTERNAL_SERVER_ERROR } });
+    it.each([
+      { name: 'answers with an error', error: { message: 'boom' } },
+      { name: 'answers with an empty error', error: undefined },
+    ])('should throw 500 when Jobnik $name', async function ({ error }) {
+      sdkMock.GET.mockResolvedValue({ error, response: { status: StatusCodes.INTERNAL_SERVER_ERROR } });
+      const client = await create();
+
+      await expect(client.getJobStatus('job-1')).rejects.toMatchObject({
+        status: StatusCodes.INTERNAL_SERVER_ERROR,
+        message: ERROR_JOBNIK_JOB_STATUS,
+      });
+    });
+
+    it('should throw 500 when the request to Jobnik fails', async function () {
+      sdkMock.GET.mockRejectedValue(new Error('fetch failed'));
       const client = await create();
 
       await expect(client.getJobStatus('job-1')).rejects.toMatchObject({

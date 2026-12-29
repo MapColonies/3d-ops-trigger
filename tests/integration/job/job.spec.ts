@@ -81,8 +81,11 @@ describe('jobs', function () {
     });
 
     describe('Sad Path 😥', function () {
-      it('should return 500 when Jobnik fails', async function () {
-        jobnik.reset([{ id: jobId, name: '3D-Ingestion', status: 'IN_PROGRESS', percentage: 40 }], { failJobStatus: true });
+      it.each([
+        { name: 'Jobnik fails', options: { failJobStatus: true } },
+        { name: 'the connection to Jobnik is lost', options: { dropJobStatus: true } },
+      ])('should return 500 when $name', async function ({ options }) {
+        jobnik.reset([{ id: jobId, name: '3D-Ingestion', status: 'IN_PROGRESS', percentage: 40 }], options);
 
         const response = await requestSender.getJobStatus({ pathParams: { jobId } });
 

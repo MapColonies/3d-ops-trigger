@@ -20,7 +20,8 @@ import {
 import { SERVICES } from '@common/constants';
 import type { ConfigType } from '@common/config';
 import { ARCHIVE_EXTENSION, TILESET_FILENAME } from '../../extractor/constants';
-import type { JobResponse, JobStatusResponse } from '../../record/models/recordManager';
+import type { JobStatusResponse } from '../../job/models/interfaces';
+import type { JobResponse } from '../../record/models/recordManager';
 import type { RelativePaths } from '../../validator/interfaces';
 import type { StagePlan } from './interfaces';
 import {
@@ -128,18 +129,29 @@ export class JobnikClient {
 
   public async getJobStatus(jobId: string): Promise<JobStatusResponse> {
     const logContext = { ...this.logContext, function: this.getJobStatus.name };
-    const { data, error, response } = await this.sdk.getApiClient().GET('/v1/jobs/{jobId}', { params: { path: { jobId: jobId as JobId } } });
-    if (error !== undefined && response.status !== StatusCodes.NOT_FOUND.valueOf()) {
-      this.logger.error({ msg: ERROR_JOBNIK_JOB_STATUS, logContext, jobId, err: error });
-      throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, ERROR_JOBNIK_JOB_STATUS, false);
-    }
-
-    const type = Object.values(JOB_TYPES).find((jobType) => jobType === data?.name);
-    if (data === undefined || type === undefined) {
-      this.logger.error({ msg: ERROR_JOBNIK_JOB_NOT_FOUND, logContext, jobId, jobName: data?.name });
+    const job = await this.findJob(jobId as JobId);
+    const type = Object.values(JOB_TYPES).find((jobType) => jobType === job?.name);
+    if (job === undefined || type === undefined) {
+      this.logger.info({ msg: ERROR_JOBNIK_JOB_NOT_FOUND, logContext, jobId, jobName: job?.name });
       throw new AppError('notFound', StatusCodes.NOT_FOUND, ERROR_JOBNIK_JOB_NOT_FOUND, true);
     }
-    return { jobId: data.id, type, status: data.status, percentage: data.percentage };
+    return { jobId: job.id, type, status: job.status, percentage: job.percentage };
+  }
+
+  private async findJob(jobId: JobId): Promise<Job | undefined> {
+    const logContext = { ...this.logContext, function: this.findJob.name };
+    let failure: unknown;
+    try {
+      const { data, error, response } = await this.sdk.getApiClient().GET('/v1/jobs/{jobId}', { params: { path: { jobId } } });
+      if (data !== undefined || response.status === StatusCodes.NOT_FOUND.valueOf()) {
+        return data;
+      }
+      failure = { status: response.status, error };
+    } catch (err) {
+      failure = err;
+    }
+    this.logger.error({ msg: ERROR_JOBNIK_JOB_STATUS, logContext, jobId, err: failure });
+    throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, ERROR_JOBNIK_JOB_STATUS, false);
   }
 
   private async createStages(jobId: JobId, plan: StagePlan[]): Promise<{ stageId: StageId; stage: StagePlan }[]> {
