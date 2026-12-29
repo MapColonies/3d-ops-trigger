@@ -3,9 +3,11 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { StatusCodes } from 'http-status-codes';
 import type { CatalogRecordResponse } from '@map-colonies/3d-shared';
 import { RecordValidator } from '@src/validator/recordValidator';
+import type { ConfigType } from '@src/common/config';
+import type { ExtractableClient } from '@src/externalServices/extractable/extractableClient';
 import type { CatalogClient } from '@src/externalServices/catalog/catalogClient';
 import { ERROR_METADATA_PRODUCT_NAME_UNIQUE, type ValidationManager } from '@src/validator/validationManager';
-import { ERROR_RECORD_BEING_DELETED, ERROR_RECORD_NOT_FOUND, ERROR_UPDATE_EMPTY } from '@src/validator/constants';
+import { ERROR_RECORD_BEING_DELETED, ERROR_RECORD_EXTRACTABLE, ERROR_RECORD_NOT_FOUND, ERROR_UPDATE_EMPTY } from '@src/validator/constants';
 
 const buildRecord = (overrides: Partial<CatalogRecordResponse> = {}): CatalogRecordResponse =>
   ({
@@ -20,24 +22,31 @@ const buildRecord = (overrides: Partial<CatalogRecordResponse> = {}): CatalogRec
 describe('RecordValidator', function () {
   let validator: RecordValidator;
   let catalogClient: { getRecord: ReturnType<typeof vi.fn>; findRecords: ReturnType<typeof vi.fn> };
+  let extractableClient: { isRecordExtractable: ReturnType<typeof vi.fn> };
   let validationManager: {
     validateClassification: ReturnType<typeof vi.fn>;
     validateRegion: ReturnType<typeof vi.fn>;
     validateNoInFlightJob: ReturnType<typeof vi.fn>;
   };
 
+  const create = async (extractableEnabled = true): Promise<RecordValidator> =>
+    new RecordValidator(
+      { get: vi.fn().mockReturnValue(extractableEnabled) } as unknown as ConfigType,
+      await jsLogger({ enabled: false }),
+      catalogClient as unknown as CatalogClient,
+      extractableClient as unknown as ExtractableClient,
+      validationManager as unknown as ValidationManager
+    );
+
   beforeEach(async function () {
     catalogClient = { getRecord: vi.fn().mockResolvedValue(buildRecord()), findRecords: vi.fn().mockResolvedValue([]) };
+    extractableClient = { isRecordExtractable: vi.fn().mockResolvedValue(false) };
     validationManager = {
       validateClassification: vi.fn().mockResolvedValue(true),
       validateRegion: vi.fn().mockResolvedValue(true),
       validateNoInFlightJob: vi.fn().mockResolvedValue(true),
     };
-    validator = new RecordValidator(
-      await jsLogger({ enabled: false }),
-      catalogClient as unknown as CatalogClient,
-      validationManager as unknown as ValidationManager
-    );
+    validator = await create();
   });
 
   describe('resolveRecord', function () {
@@ -75,6 +84,30 @@ describe('RecordValidator', function () {
       expect(() => validator.validateNotBeingDeleted(buildRecord({ productStatus: 'BEING_DELETED' } as Partial<CatalogRecordResponse>))).toThrow(
         ERROR_RECORD_BEING_DELETED
       );
+    });
+  });
+
+  describe('validateNotExtractable', function () {
+    it('should accept a record that extractable-management does not hold', async function () {
+      await expect(validator.validateNotExtractable(buildRecord())).resolves.toBe(true);
+      expect(extractableClient.isRecordExtractable).toHaveBeenCalledWith('paris');
+    });
+
+    it('should throw 409 for a record that extractable-management holds', async function () {
+      extractableClient.isRecordExtractable.mockResolvedValue(true);
+
+      await expect(validator.validateNotExtractable(buildRecord())).rejects.toMatchObject({
+        status: StatusCodes.CONFLICT,
+        message: ERROR_RECORD_EXTRACTABLE,
+      });
+    });
+
+    it('should skip the check when extractable-management is disabled', async function () {
+      extractableClient.isRecordExtractable.mockResolvedValue(true);
+      const disabled = await create(false);
+
+      await expect(disabled.validateNotExtractable(buildRecord())).resolves.toBe(true);
+      expect(extractableClient.isRecordExtractable).not.toHaveBeenCalled();
     });
   });
 

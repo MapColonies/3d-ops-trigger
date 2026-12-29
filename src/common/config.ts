@@ -26,6 +26,7 @@ interface JobnikConfig {
 interface ExternalServicesConfig {
   catalogUrl: string;
   extractableUrl: string;
+  extractableEnabled: boolean;
   lookupTables: LookupTablesConfig;
 }
 
@@ -79,9 +80,10 @@ const opsTriggerConfigSchema = {
         },
         externalServices: {
           type: 'object',
-          required: ['catalogUrl', 'extractableUrl', 'lookupTables'],
+          required: ['catalogUrl', 'extractableUrl', 'extractableEnabled', 'lookupTables'],
           properties: {
             extractableUrl: { type: 'string' },
+            extractableEnabled: { type: 'boolean' },
             lookupTables: {
               type: 'object',
               required: ['url', 'subUrl'],

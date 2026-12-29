@@ -85,6 +85,7 @@ export class RecordManager {
     const recordUpdate = this.recordValidator.parseRecordUpdate(update);
     const record = await this.recordValidator.resolveRecord(recordId);
     this.recordValidator.validateNotBeingDeleted(record);
+    await this.recordValidator.validateNotExtractable(record);
     await this.recordValidator.validateRecordUpdate(record, recordUpdate);
 
     await this.catalogClient.updateRecord(recordId, recordUpdate);
@@ -98,6 +99,7 @@ export class RecordManager {
 
     const record = await this.recordValidator.resolveRecord(recordId);
     this.recordValidator.validateNotBeingDeleted(record);
+    await this.recordValidator.validateNotExtractable(record);
 
     await this.catalogClient.changeStatus(recordId, productStatusSchema.enum[payload.status]);
     this.logger.info({ msg: 'record status updated', logContext, recordId, status: payload.status });

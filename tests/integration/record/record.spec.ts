@@ -11,7 +11,7 @@ import { SERVICES } from '@common/constants';
 import { getConfig, initConfig, type LookupTablesConfig } from '@src/common/config';
 import type { IngestionPayload } from '@src/record/models/recordManager';
 import { ERROR_JOB_IN_FLIGHT, ERROR_METADATA_PRODUCT_ID_UNIQUE, ERROR_METADATA_PRODUCT_NAME_UNIQUE } from '@src/validator/validationManager';
-import { ERROR_RECORD_BEING_DELETED } from '@src/validator/constants';
+import { ERROR_RECORD_BEING_DELETED, ERROR_RECORD_EXTRACTABLE } from '@src/validator/constants';
 import { startFakeJobnik, type FakeJobnik } from '@tests/helpers/fakeJobnik';
 
 const ingestionPayload: IngestionPayload = {
@@ -25,6 +25,7 @@ const ingestionPayload: IngestionPayload = {
 
 let lookupTables: LookupTablesConfig;
 let catalogUrl: string;
+let extractableUrl: string;
 const recordId = '0b2f7f8e-4c8e-4f7c-9a52-6a1f3c2d9e10';
 let jobnik: FakeJobnik;
 
@@ -66,6 +67,10 @@ const mockCatalogStatus = (): string[] => {
   return statuses;
 };
 
+const mockExtractable = (status: number): void => {
+  nock(extractableUrl).get('/records/paris').reply(status, {});
+};
+
 describe('record', function () {
   let requestSender: RequestSender<paths, operations>;
 
@@ -75,6 +80,7 @@ describe('record', function () {
     await initConfig(true);
     lookupTables = getConfig().get('externalServices.lookupTables');
     catalogUrl = getConfig().get('externalServices.catalogUrl');
+    extractableUrl = getConfig().get('externalServices.extractableUrl');
     const externalHosts = [new URL(lookupTables.url).host, new URL(catalogUrl).host];
     nock.disableNetConnect();
     nock.enableNetConnect((host) => !externalHosts.includes(host));
@@ -378,6 +384,7 @@ describe('record', function () {
       it('should return 200 and update the record in the catalog', async function () {
         mockLookupTables();
         mockCatalogRecord();
+        mockExtractable(httpStatusCodes.NOT_FOUND);
         mockCatalogFind([{ id: recordId, productName: 'paris-2' }]);
         let sent: unknown;
         nock(catalogUrl)
@@ -418,6 +425,7 @@ describe('record', function () {
 
       it('should return 400 when another record has the product name', async function () {
         mockCatalogRecord();
+        mockExtractable(httpStatusCodes.NOT_FOUND);
         mockCatalogFind([{ id: 'other-record', productName: 'paris-2' }]);
 
         const response = await requestSender.updateRecord({ pathParams: { id: recordId }, requestBody: { productName: 'paris-2' } });
@@ -429,6 +437,7 @@ describe('record', function () {
 
       it('should return 400 when a running ingestion job has the product name', async function () {
         mockCatalogRecord();
+        mockExtractable(httpStatusCodes.NOT_FOUND);
         mockCatalogFind();
         jobnik.reset([{ id: 'job-0', status: 'IN_PROGRESS', data: { productId: 'OTHER', productName: 'paris-2' } }]);
 
@@ -457,12 +466,34 @@ describe('record', function () {
         expect(response).toSatisfyApiSpec();
         expect(response.status).toBe(httpStatusCodes.NOT_FOUND);
       });
+
+      it('should return 409 for a record managed by extractable-management', async function () {
+        mockCatalogRecord();
+        mockExtractable(httpStatusCodes.OK);
+
+        const response = await requestSender.updateRecord({ pathParams: { id: recordId }, requestBody: { description: 'x' } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.CONFLICT);
+        expect(response.body).toHaveProperty('message', ERROR_RECORD_EXTRACTABLE);
+      });
     });
 
     describe('Sad Path 😥', function () {
       it('should return 500 when the catalog fails to update the record', async function () {
         mockCatalogRecord();
+        mockExtractable(httpStatusCodes.NOT_FOUND);
         nock(catalogUrl).patch(`/metadata/${recordId}`).reply(httpStatusCodes.SERVICE_UNAVAILABLE);
+
+        const response = await requestSender.updateRecord({ pathParams: { id: recordId }, requestBody: { description: 'x' } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.INTERNAL_SERVER_ERROR);
+      });
+
+      it('should return 500 when extractable-management is down', async function () {
+        mockCatalogRecord();
+        nock(extractableUrl).get('/records/paris').reply(httpStatusCodes.SERVICE_UNAVAILABLE);
 
         const response = await requestSender.updateRecord({ pathParams: { id: recordId }, requestBody: { description: 'x' } });
 
@@ -476,6 +507,7 @@ describe('record', function () {
     describe('Happy Path 🙂', function () {
       it('should return 200 and change the status in the catalog', async function () {
         mockCatalogRecord();
+        mockExtractable(httpStatusCodes.NOT_FOUND);
         const statuses = mockCatalogStatus();
 
         const response = await requestSender.updateRecordStatus({ pathParams: { id: recordId }, requestBody: { status: 'PUBLISHED' } });
@@ -516,6 +548,16 @@ describe('record', function () {
 
         expect(response).toSatisfyApiSpec();
         expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+      });
+
+      it('should return 409 for a record managed by extractable-management', async function () {
+        mockCatalogRecord();
+        mockExtractable(httpStatusCodes.OK);
+
+        const response = await requestSender.updateRecordStatus({ pathParams: { id: recordId }, requestBody: { status: 'PUBLISHED' } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.CONFLICT);
       });
     });
   });

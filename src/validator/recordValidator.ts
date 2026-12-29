@@ -3,20 +3,26 @@ import { StatusCodes } from 'http-status-codes';
 import { inject, injectable } from 'tsyringe';
 import { AppError, productStatusSchema, type CatalogRecordResponse, type LogContext } from '@map-colonies/3d-shared';
 import { SERVICES } from '@common/constants';
+import type { ConfigType } from '@common/config';
 import { CatalogClient } from '../externalServices/catalog/catalogClient';
+import { ExtractableClient } from '../externalServices/extractable/extractableClient';
 import { ERROR_METADATA_PRODUCT_NAME_UNIQUE, ValidationManager } from './validationManager';
 import { recordUpdateSchema, type RecordUpdate } from './schemas';
-import { ERROR_RECORD_BEING_DELETED, ERROR_RECORD_NOT_FOUND, ERROR_UPDATE_EMPTY } from './constants';
+import { ERROR_RECORD_BEING_DELETED, ERROR_RECORD_EXTRACTABLE, ERROR_RECORD_NOT_FOUND, ERROR_UPDATE_EMPTY } from './constants';
 
 @injectable()
 export class RecordValidator {
   private readonly logContext: LogContext;
+  private readonly extractableEnabled: boolean;
 
   public constructor(
+    @inject(SERVICES.CONFIG) config: ConfigType,
     @inject(SERVICES.LOGGER) private readonly logger: Logger,
     @inject(CatalogClient) private readonly catalogClient: CatalogClient,
+    @inject(ExtractableClient) private readonly extractableClient: ExtractableClient,
     @inject(ValidationManager) private readonly validationManager: ValidationManager
   ) {
+    this.extractableEnabled = config.get('externalServices.extractableEnabled');
     this.logContext = {
       fileName: __filename,
       class: RecordValidator.name,
@@ -53,6 +59,19 @@ export class RecordValidator {
     if (record.productStatus === productStatusSchema.enum.BEING_DELETED) {
       this.logger.error({ msg: ERROR_RECORD_BEING_DELETED, logContext, recordId: record.id });
       throw new AppError('badRequest', StatusCodes.BAD_REQUEST, ERROR_RECORD_BEING_DELETED, true);
+    }
+    return true;
+  }
+
+  public async validateNotExtractable(record: CatalogRecordResponse): Promise<boolean> {
+    const logContext = { ...this.logContext, function: this.validateNotExtractable.name };
+    if (!this.extractableEnabled) {
+      this.logger.debug({ msg: 'extractable-management check is disabled', logContext, recordId: record.id });
+      return true;
+    }
+    if (await this.extractableClient.isRecordExtractable(record.productName)) {
+      this.logger.error({ msg: ERROR_RECORD_EXTRACTABLE, logContext, recordId: record.id, productName: record.productName });
+      throw new AppError('conflict', StatusCodes.CONFLICT, ERROR_RECORD_EXTRACTABLE, true);
     }
     return true;
   }
