@@ -44,6 +44,26 @@ export type paths = {
     patch?: never;
     trace?: never;
   };
+  '/record/canDelete/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Check whether a record can be deleted
+     * @description A record can be deleted when it exists, is UNPUBLISHED, is not QuantizedMeshDTMBest and is not managed by extractable-management.
+     */
+    get: operations['canDeleteRecord'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/record/{id}': {
     parameters: {
       query?: never;
@@ -56,7 +76,7 @@ export type paths = {
     post?: never;
     /**
      * Start a delete process flow
-     * @description Validates the record can be deleted and creates a Jobnik delete job.
+     * @description Validates the record can be deleted (exists, UNPUBLISHED, not QuantizedMeshDTMBest, not managed by extractable-management), sets it to BEING_DELETED and creates a Jobnik 3D-Delete job. The status is reverted to UNPUBLISHED when the job cannot be created.
      */
     delete: operations['deleteRecord'];
     options?: never;
@@ -151,7 +171,7 @@ export type components = {
     };
     validationResponse: {
       isValid: boolean;
-      /** @description Why the request is not valid, only when isValid is false */
+      /** @description Why the check failed, only when isValid is false */
       message?: string;
     };
     ackResponse: {
@@ -253,6 +273,47 @@ export interface operations {
       };
     };
   };
+  canDeleteRecord: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The record identifier */
+        id: components['parameters']['recordId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Validation result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['validationResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+      /** @description An internal or external service failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+    };
+  };
   deleteRecord: {
     parameters: {
       query?: never;
@@ -285,6 +346,24 @@ export interface operations {
       };
       /** @description Record not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+      /** @description The record is managed by extractable-management */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+      /** @description An internal or external service failed */
+      500: {
         headers: {
           [name: string]: unknown;
         };

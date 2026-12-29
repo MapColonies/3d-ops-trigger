@@ -10,6 +10,7 @@ import {
   emptyDataSchema,
   finalizeIngestionStageSchema,
   ingestionJobDataSchema,
+  jobDataSchema,
   metadataShapefileStageSchema,
   sourceDestSchema,
   type JobRecordMetadata,
@@ -350,6 +351,41 @@ describe('JobnikClient', function () {
       const client = await create();
 
       await expect(client.hasInFlightIngestionJob(product)).rejects.toThrow(ERROR_JOBNIK_IN_FLIGHT_QUERY);
+    });
+  });
+
+  describe('createDeleteJob', function () {
+    const jobData = { recordId, productId: 'P_1', productName: 'paris' };
+
+    it('should create the 3D-Delete job with its three stages in order', async function () {
+      const client = await create();
+
+      const result = await client.createDeleteJob(jobData);
+
+      expect(result).toEqual({ jobId: 'job-1', status: 'PENDING' });
+      expect(sdkMock.createJob).toHaveBeenCalledWith({ name: '3D-Delete', data: jobData, userMetadata: {} });
+      expect(jobDataSchema.safeParse(jobData).success).toBe(true);
+      expect(createdStageTypes()).toEqual([STAGE_TYPES.deleteFiles, STAGE_TYPES.deleteParts, STAGE_TYPES.finalize]);
+    });
+
+    it('should give only delete-files stage data, and every task empty data, from the last stage to the first', async function () {
+      const client = await create();
+
+      await client.createDeleteJob(jobData);
+
+      expect(deleteFilesStageSchema.parse(stageOf(STAGE_TYPES.deleteFiles))).toEqual({ storageProvider: 'S3', dir: recordId });
+      expect(emptyDataSchema.parse(stageOf(STAGE_TYPES.deleteParts))).toEqual({});
+      expect(emptyDataSchema.parse(stageOf(STAGE_TYPES.finalize))).toEqual({});
+      expect(taskCalls().map((call) => call.type)).toEqual([STAGE_TYPES.finalize, STAGE_TYPES.deleteParts, STAGE_TYPES.deleteFiles]);
+      expect(taskCalls().filter(({ data }) => !emptyDataSchema.safeParse(data).success)).toEqual([]);
+    });
+
+    it('should abort the job and throw 500 when creating a task fails', async function () {
+      sdkMock.createTasks.mockRejectedValueOnce(new Error('jobnik down'));
+      const client = await create();
+
+      await expect(client.createDeleteJob(jobData)).rejects.toThrow(`${ERROR_JOBNIK_CREATE_JOB}, job job-1 ${ERROR_JOBNIK_JOB_ABORTED}`);
+      expect(sdkMock.PUT).toHaveBeenCalledOnce();
     });
   });
 });

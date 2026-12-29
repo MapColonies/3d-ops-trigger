@@ -12,6 +12,7 @@ Entry point for 3D operations — **ingest, delete, update, publish/unpublish**.
 | --- | --- | --- |
 | `/record` | POST | Start an ingestion flow (validate, create Jobnik ingestion job) |
 | `/record/validate` | POST | Run every check of `POST /record` without creating a job |
+| `/record/canDelete/{id}` | GET | Check whether a record can be deleted |
 | `/record/{id}` | DELETE | Validate deletability, create Jobnik delete job |
 | `/record/{id}` | PATCH | Update metadata for a record |
 | `/record/status/{id}` | PATCH | Publish / unpublish a record |

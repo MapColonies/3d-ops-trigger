@@ -6,3 +6,5 @@ export const ERROR_RECORD_NOT_FOUND = 'the record does not exist in the catalog'
 export const ERROR_RECORD_BEING_DELETED = 'the record is being deleted and cannot be changed';
 export const ERROR_UPDATE_EMPTY = 'the update must contain at least one field';
 export const ERROR_RECORD_EXTRACTABLE = 'the record is managed by extractable-management and cannot be changed here';
+export const ERROR_DELETE_PRODUCT_TYPE = 'a QuantizedMeshDTMBest record cannot be deleted';
+export const ERROR_DELETE_STATUS = 'only an UNPUBLISHED record can be deleted';

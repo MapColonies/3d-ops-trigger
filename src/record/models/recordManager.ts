@@ -3,7 +3,7 @@ import type { Logger } from '@map-colonies/js-logger';
 import { inject, injectable } from 'tsyringe';
 import { StatusCodes } from 'http-status-codes';
 import { AppError, payloadFields, pickFields, productShapefileFields, productStatusSchema } from '@map-colonies/3d-shared';
-import type { Ingestion3DPayload, JobRecordMetadata, LogContext, ProductShapefileRow } from '@map-colonies/3d-shared';
+import type { CatalogRecordResponse, Ingestion3DPayload, JobRecordMetadata, LogContext, ProductShapefileRow } from '@map-colonies/3d-shared';
 import type { components } from '@openapi';
 import { SERVICES } from '@common/constants';
 import { ValidationManager } from '../../validator/validationManager';
@@ -14,6 +14,7 @@ import { ProductReader } from '../../extractor/productReader';
 import { TilesetReader } from '../../extractor/tilesetReader';
 import { JobnikClient } from '../../externalServices/jobnik/jobnikClient';
 import { CatalogClient } from '../../externalServices/catalog/catalogClient';
+import { JobNotAbortedError } from '../../externalServices/jobnik/errors';
 import type { PreparedIngestion } from '../interfaces';
 
 export type IngestionPayload = components['schemas']['ingestionPayload'];
@@ -61,21 +62,50 @@ export class RecordManager {
     try {
       await this.prepareIngestion(payload);
     } catch (err) {
-      if (err instanceof AppError && err.status < StatusCodes.INTERNAL_SERVER_ERROR.valueOf()) {
-        this.logger.info({ msg: 'ingestion request is not valid', logContext, payload, reason: err.message });
-        return { isValid: false, message: err.message };
-      }
-      throw err;
+      const rejection = this.toRejectedResponse(err);
+      this.logger.info({ msg: 'ingestion request is not valid', logContext, payload, reason: rejection.message });
+      return rejection;
     }
 
     this.logger.info({ msg: 'ingestion request is valid', logContext, payload });
     return { isValid: true };
   }
 
-  public deleteRecord(id: string): JobResponse {
+  public async checkDeletion(recordId: string): Promise<ValidationResponse> {
+    const logContext = { ...this.logContext, function: this.checkDeletion.name };
+    this.logger.info({ msg: 'checking whether the record can be deleted', logContext, recordId });
+
+    try {
+      await this.resolveDeletableRecord(recordId);
+    } catch (err) {
+      const rejection = this.toRejectedResponse(err);
+      this.logger.info({ msg: 'the record cannot be deleted', logContext, recordId, reason: rejection.message });
+      return rejection;
+    }
+
+    this.logger.info({ msg: 'the record can be deleted', logContext, recordId });
+    return { isValid: true };
+  }
+
+  public async deleteRecord(recordId: string): Promise<JobResponse> {
     const logContext = { ...this.logContext, function: this.deleteRecord.name };
-    this.logger.info({ msg: 'creating delete job', logContext, recordId: id });
-    return { jobId: 'stub-delete-job-id', status: 'PENDING' };
+    this.logger.info({ msg: 'creating delete job', logContext, recordId });
+
+    const record = await this.resolveDeletableRecord(recordId);
+
+    const jobData = { recordId, productId: record.productId, productName: record.productName };
+    await this.catalogClient.changeStatus(recordId, productStatusSchema.enum.BEING_DELETED);
+    try {
+      return await this.jobnikClient.createDeleteJob(jobData);
+    } catch (err) {
+      if (err instanceof JobNotAbortedError) {
+        this.logger.error({ msg: 'the delete job could not be aborted, the record stays BEING_DELETED', logContext, ...jobData, err });
+        throw err;
+      }
+      this.logger.error({ msg: 'failed creating the delete job, reverting the record status', logContext, ...jobData, err });
+      await this.revertBeingDeleted(recordId);
+      throw err;
+    }
   }
 
   public async updateMetadata(recordId: string, update: UpdatePayload): Promise<AckResponse> {
@@ -120,6 +150,29 @@ export class RecordManager {
     await this.validator.validateAgainstServices(ingestionPayload, productData);
 
     return { relativePaths: files.relativePaths, metadata: this.toJobRecordMetadata(ingestionPayload, productData) };
+  }
+
+  private async resolveDeletableRecord(recordId: string): Promise<CatalogRecordResponse> {
+    const record = await this.recordValidator.resolveRecord(recordId);
+    this.recordValidator.validateDeletable(record);
+    await this.recordValidator.validateNotExtractable(record);
+    return record;
+  }
+
+  private toRejectedResponse(err: unknown): ValidationResponse {
+    if (err instanceof AppError && err.status < StatusCodes.INTERNAL_SERVER_ERROR.valueOf()) {
+      return { isValid: false, message: err.message };
+    }
+    throw err;
+  }
+
+  private async revertBeingDeleted(recordId: string): Promise<void> {
+    const logContext = { ...this.logContext, function: this.revertBeingDeleted.name };
+    try {
+      await this.catalogClient.changeStatus(recordId, productStatusSchema.enum.UNPUBLISHED);
+    } catch (err) {
+      this.logger.error({ msg: 'failed reverting the record status, it stays BEING_DELETED', logContext, recordId, err });
+    }
   }
 
   private toJobRecordMetadata(ingestionPayload: Ingestion3DPayload, productData: ProductShapefileRow): JobRecordMetadata {
