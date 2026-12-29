@@ -24,6 +24,26 @@ export type paths = {
     patch?: never;
     trace?: never;
   };
+  '/record/validate': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Validate the ingestion files and product without creating a job
+     * @description Runs the checks of POST /record. Only the three paths are required, so it can be called before the user fills the other fields. classification and region are checked against lookup-tables only when they are sent. A request that fails a check returns 200 with isValid false and the reason. 400 is only for a body that does not match the schema.
+     */
+    post: operations['validateRecord'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/record/{id}': {
     parameters: {
       query?: never;
@@ -69,7 +89,8 @@ export type components = {
     error: {
       message: string;
     };
-    ingestionPayload: {
+    ingestionPayload: WithRequired<components['schemas']['validationPayload'], 'productType' | 'classification' | 'region'>;
+    validationPayload: {
       /**
        * @description Full share path (must start with the configured base path) to the model inside the data/ folder - a tileset.json (3D Tiles) or a .3tz file (3D Tiles Archive - tileset.json at its root). The model bounding volume (region or sphere) must be covered by the product footprint above the configured intersection percentage
        * @example \\domtest\models\paris\data\tileset.json
@@ -86,7 +107,7 @@ export type components = {
        */
       metadataShapefilePath: string;
       /** @enum {string} */
-      productType:
+      productType?:
         | '3DPhotoRealistic'
         | '3DPhotoRealisticBest'
         | '3DSemantic'
@@ -96,12 +117,12 @@ export type components = {
         | '3DPointCloud';
       productSubType?: string;
       description?: string;
-      region: string[];
+      region?: string[];
       /**
        * @description Classification, a number between 0 and 100 that is one of the lookup-tables classification values
        * @example 4
        */
-      classification: string;
+      classification?: string;
       keywords?: string;
     };
     /** @description Partial metadata fields to update */
@@ -115,6 +136,11 @@ export type components = {
     jobResponse: {
       jobId: string;
       status: string;
+    };
+    validationResponse: {
+      isValid: boolean;
+      /** @description Why the request is not valid, only when isValid is false */
+      message?: string;
     };
     ackResponse: {
       message: string;
@@ -151,6 +177,57 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['jobResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+      /** @description The product id or name already exists in the catalog, or the product is already being ingested */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+      /** @description An internal or external service (lookup-tables / catalog / Jobnik) or the tileset validator failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+    };
+  };
+  validateRecord: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['validationPayload'];
+      };
+    };
+    responses: {
+      /** @description Validation result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['validationResponse'];
         };
       };
       /** @description Bad Request */
@@ -305,4 +382,7 @@ export interface operations {
     };
   };
 }
+type WithRequired<T, K extends keyof T> = T & {
+  [P in K]-?: T[P];
+};
 export type TypedRequestHandlers = ImportedTypedRequestHandlers<paths, operations>;

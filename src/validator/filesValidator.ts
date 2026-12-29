@@ -3,10 +3,11 @@ import { basename, dirname, extname, join, posix, relative, resolve, sep } from 
 import type { Logger } from '@map-colonies/js-logger';
 import { StatusCodes } from 'http-status-codes';
 import { inject, injectable } from 'tsyringe';
-import { AppError, type Ingestion3DPayload, type LogContext } from '@map-colonies/3d-shared';
+import { AppError, type LogContext } from '@map-colonies/3d-shared';
 import { SERVICES } from '@common/constants';
 import type { ConfigType } from '@common/config';
 import type { IngestionFiles, ShapefileFiles } from './interfaces';
+import type { ParsedValidationPayload } from './schemas';
 
 const VALID_CPG_ENCODINGS = ['UTF-8', 'UTF8'];
 const WGS84_DATUM_PATTERN = /DATUM\[\s*"(D_)?WGS[\s_]?(19)?84"/i;
@@ -42,7 +43,7 @@ export class FilesValidator {
     };
   }
 
-  public resolveIngestionFiles(payload: Ingestion3DPayload): IngestionFiles {
+  public resolveIngestionFiles(payload: ParsedValidationPayload): IngestionFiles {
     const modelPath = this.toMountedPath(payload.modelPath, 'modelPath');
     const productShapefilePath = this.toMountedPath(payload.productShapefilePath, 'productShapefilePath');
     const metadataShapefilePath = this.toMountedPath(payload.metadataShapefilePath, 'metadataShapefilePath');

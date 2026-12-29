@@ -9,14 +9,18 @@ import type { paths, operations } from '@openapi';
 import { getApp } from '@src/app';
 import { SERVICES } from '@common/constants';
 import { getConfig, initConfig, type LookupTablesConfig } from '@src/common/config';
-import type { IngestionPayload } from '@src/record/models/recordManager';
-import { ERROR_JOB_IN_FLIGHT } from '@src/validator/validationManager';
+import type { IngestionPayload, ValidationPayload } from '@src/record/models/recordManager';
+import { ERROR_JOB_IN_FLIGHT, ERROR_METADATA_PRODUCT_ID_UNIQUE } from '@src/validator/validationManager';
 import { startFakeJobnik, type FakeJobnik } from '@tests/helpers/fakeJobnik';
 
-const ingestionPayload: IngestionPayload = {
+const pathsPayload: ValidationPayload = {
   modelPath: '\\\\domtest\\models\\paris\\data\\tileset.json',
   productShapefilePath: '\\\\domtest\\models\\paris\\shape\\Product.shp',
   metadataShapefilePath: '\\\\domtest\\models\\paris\\shape\\ShapeMetadata.shp',
+};
+
+const ingestionPayload: IngestionPayload = {
+  ...pathsPayload,
   productType: '3DPhotoRealistic',
   classification: '4',
   region: ['France'],
@@ -213,18 +217,18 @@ describe('record', function () {
         expect(response.body).toHaveProperty('message', expect.stringContaining("isn't in the agreed folder"));
       });
 
-      it('should return 400 when the product already exists in the catalog', async function () {
+      it('should return 409 when the product already exists in the catalog', async function () {
         mockLookupTables();
         mockCatalogFind([{ id: 'existing', productId: 'PRS', productName: 'paris' }]);
 
         const response = await requestSender.createRecord({ requestBody: ingestionPayload });
 
         expect(response).toSatisfyApiSpec();
-        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+        expect(response.status).toBe(httpStatusCodes.CONFLICT);
         expect(response.body).toHaveProperty('message', 'product id is not unique!');
       });
 
-      it('should return 400 when an ingestion job for the product is already running', async function () {
+      it('should return 409 when an ingestion job for the product is already running', async function () {
         mockLookupTables();
         mockCatalogFind();
         jobnik.reset([{ id: 'job-0', status: 'IN_PROGRESS', data: { productId: 'other', productName: 'paris' } }]);
@@ -232,7 +236,7 @@ describe('record', function () {
         const response = await requestSender.createRecord({ requestBody: ingestionPayload });
 
         expect(response).toSatisfyApiSpec();
-        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+        expect(response.status).toBe(httpStatusCodes.CONFLICT);
         expect(response.body).toHaveProperty('message', ERROR_JOB_IN_FLIGHT);
         expect(jobnik.calls.job).toBeUndefined();
       });
@@ -266,6 +270,97 @@ describe('record', function () {
         nock(catalogUrl).post('/metadata/find').reply(httpStatusCodes.SERVICE_UNAVAILABLE);
 
         const response = await requestSender.createRecord({ requestBody: ingestionPayload });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.INTERNAL_SERVER_ERROR);
+      });
+    });
+  });
+
+  describe('POST /record/validate', function () {
+    describe('Happy Path 🙂', function () {
+      it('should return 200 and valid without creating a job', async function () {
+        mockLookupTables();
+        mockCatalogFind();
+
+        const response = await requestSender.validateRecord({ requestBody: ingestionPayload });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.OK);
+        expect(response.body).toEqual({ isValid: true });
+        expect(jobnik.calls.job).toBeUndefined();
+      });
+
+      it('should return 200 and valid when only the paths are sent, without calling lookup-tables', async function () {
+        mockCatalogFind();
+
+        const response = await requestSender.validateRecord({ requestBody: pathsPayload });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.OK);
+        expect(response.body).toEqual({ isValid: true });
+        expect(jobnik.calls.job).toBeUndefined();
+      });
+
+      it('should return 200 and the reason when a sent classification is not in lookup-tables', async function () {
+        mockLookupTables();
+        mockCatalogFind();
+
+        const response = await requestSender.validateRecord({ requestBody: { ...pathsPayload, classification: '99' } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.OK);
+        expect(response.body).toEqual({ isValid: false, message: 'classification is not a valid value. Optional values: 4' });
+      });
+
+      it('should return 200 and the reason when the product already exists', async function () {
+        mockLookupTables();
+        mockCatalogFind([{ id: 'existing', productId: 'PRS', productName: 'paris' }]);
+
+        const response = await requestSender.validateRecord({ requestBody: ingestionPayload });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.OK);
+        expect(response.body).toEqual({ isValid: false, message: ERROR_METADATA_PRODUCT_ID_UNIQUE });
+      });
+
+      it('should return 200 and the reason when the product is already being ingested', async function () {
+        mockLookupTables();
+        mockCatalogFind();
+        jobnik.reset([{ id: 'job-0', status: 'IN_PROGRESS', data: { productId: 'PRS', productName: 'paris' } }]);
+
+        const response = await requestSender.validateRecord({ requestBody: ingestionPayload });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.OK);
+        expect(response.body).toEqual({ isValid: false, message: ERROR_JOB_IN_FLIGHT });
+      });
+    });
+
+    describe('Bad Path 😡', function () {
+      it.each(['modelPath', 'productShapefilePath', 'metadataShapefilePath'])('should return 400 when %s is missing', async function (field) {
+        const response = await requestSender.validateRecord({ requestBody: { ...pathsPayload, [field]: undefined } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+      });
+
+      it('should return 400 for an unknown field', async function () {
+        const requestBody = { ...pathsPayload, unknownField: 'value' };
+
+        const response = await requestSender.validateRecord({ requestBody });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+      });
+    });
+
+    describe('Sad Path 😥', function () {
+      it('should return 500 when the catalog service is down', async function () {
+        mockLookupTables();
+        nock(catalogUrl).persist().post('/metadata/find').reply(httpStatusCodes.SERVICE_UNAVAILABLE);
+
+        const response = await requestSender.validateRecord({ requestBody: ingestionPayload });
 
         expect(response).toSatisfyApiSpec();
         expect(response.status).toBe(httpStatusCodes.INTERNAL_SERVER_ERROR);
