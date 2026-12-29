@@ -189,6 +189,7 @@ components:
       description: The record identifier
       schema:
         type: string
+        format: uuid
   schemas:
     error:
       type: object
