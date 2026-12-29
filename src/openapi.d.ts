@@ -61,7 +61,10 @@ export type paths = {
     delete: operations['deleteRecord'];
     options?: never;
     head?: never;
-    /** Update metadata for a record */
+    /**
+     * Update metadata for a record
+     * @description Updates the given fields in the catalog. Rejected while the record is BEING_DELETED.
+     */
     patch: operations['updateRecord'];
     trace?: never;
   };
@@ -78,7 +81,10 @@ export type paths = {
     delete?: never;
     options?: never;
     head?: never;
-    /** Update the publish/unpublish status of a record */
+    /**
+     * Update the publish/unpublish status of a record
+     * @description Rejected while the record is BEING_DELETED.
+     */
     patch: operations['updateRecordStatus'];
     trace?: never;
   };
@@ -125,9 +131,16 @@ export type components = {
       classification?: string;
       keywords?: string;
     };
-    /** @description Partial metadata fields to update */
+    /** @description The metadata fields to update, at least one */
     updatePayload: {
-      [key: string]: unknown;
+      /** @description Must be unique in the catalog */
+      productName?: string;
+      productSubType?: string;
+      description?: string;
+      keywords?: string;
+      /** @description Classification, a number between 0 and 100 that is one of the lookup-tables classification values */
+      classification?: string;
+      region?: string[];
     };
     statusPayload: {
       /** @enum {string} */
@@ -334,6 +347,24 @@ export interface operations {
           'application/json': components['schemas']['error'];
         };
       };
+      /** @description Another record or a running ingestion job already has the product name */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+      /** @description An internal or external service failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
     };
   };
   updateRecordStatus: {
@@ -372,6 +403,15 @@ export interface operations {
       };
       /** @description Record not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+      /** @description An internal or external service failed */
+      500: {
         headers: {
           [name: string]: unknown;
         };

@@ -110,6 +110,7 @@ paths:
       tags:
         - record
       summary: Update metadata for a record
+      description: Updates the given fields in the catalog. Rejected while the record is BEING_DELETED.
       parameters:
         - $ref: '#/components/parameters/recordId'
       requestBody:
@@ -137,12 +138,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/error'
+        409:
+          description: Another record or a running ingestion job already has the product name
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        500:
+          description: An internal or external service failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
   /record/status/{id}:
     patch:
       operationId: updateRecordStatus
       tags:
         - record
       summary: Update the publish/unpublish status of a record
+      description: Rejected while the record is BEING_DELETED.
       parameters:
         - $ref: '#/components/parameters/recordId'
       requestBody:
@@ -170,6 +184,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/error'
+        500:
+          description: An internal or external service failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
 security:
   - {}
 components:
@@ -181,6 +201,7 @@ components:
       description: The record identifier
       schema:
         type: string
+        format: uuid
   schemas:
     error:
       type: object
@@ -249,8 +270,31 @@ components:
       additionalProperties: false
     updatePayload:
       type: object
-      description: Partial metadata fields to update
-      additionalProperties: true
+      description: The metadata fields to update, at least one
+      minProperties: 1
+      properties:
+        productName:
+          type: string
+          minLength: 1
+          description: Must be unique in the catalog
+        productSubType:
+          type: string
+        description:
+          type: string
+        keywords:
+          type: string
+        classification:
+          type: string
+          pattern: '^[0-9]$|^[1-9][0-9]$|^(100)$'
+          description: Classification, a number between 0 and 100 that is one of the lookup-tables classification values
+        region:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+      additionalProperties: false
     statusPayload:
       type: object
       required:

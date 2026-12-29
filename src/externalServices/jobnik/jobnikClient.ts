@@ -14,7 +14,6 @@ import {
   type JobRecordMetadata,
   type Jobs3D,
   type LogContext,
-  type ProductShapefileRow,
   type Stages3D,
 } from '@map-colonies/3d-shared';
 import { SERVICES } from '@common/constants';
@@ -22,7 +21,7 @@ import type { ConfigType } from '@common/config';
 import { ARCHIVE_EXTENSION, TILESET_FILENAME } from '../../extractor/constants';
 import type { JobResponse } from '../../record/models/recordManager';
 import type { RelativePaths } from '../../validator/interfaces';
-import type { StagePlan } from './interfaces';
+import type { ProductIdentity, StagePlan } from './interfaces';
 import {
   ERROR_JOBNIK_CREATE_JOB,
   ERROR_JOBNIK_JOB_ABORTED,
@@ -51,7 +50,7 @@ export class JobnikClient {
     };
   }
 
-  public async hasInFlightIngestionJob(product: ProductShapefileRow): Promise<boolean> {
+  public async hasInFlightIngestionJob(product: ProductIdentity): Promise<boolean> {
     const logContext = { ...this.logContext, function: this.hasInFlightIngestionJob.name };
     const apiClient = this.sdk.getApiClient();
 

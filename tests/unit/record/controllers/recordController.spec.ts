@@ -29,8 +29,8 @@ describe('RecordController', function () {
       createIngestion: vi.fn().mockResolvedValue({ jobId: 'job-1', status: 'PENDING' }),
       checkIngestion: vi.fn().mockResolvedValue({ isValid: true }),
       deleteRecord: vi.fn().mockReturnValue({ jobId: 'job-2', status: 'PENDING' }),
-      updateMetadata: vi.fn().mockReturnValue({ message: 'ok' }),
-      updateStatus: vi.fn().mockReturnValue({ message: 'ok' }),
+      updateMetadata: vi.fn().mockResolvedValue({ message: 'ok' }),
+      updateStatus: vi.fn().mockResolvedValue({ message: 'ok' }),
     };
     res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() } as unknown as Response;
     next = vi.fn();
