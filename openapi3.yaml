@@ -71,34 +71,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/error'
-  /record/canDelete/{id}:
-    get:
-      operationId: canDeleteRecord
-      tags:
-        - record
-      summary: Check whether a record can be deleted
-      description: A record can be deleted when it exists, is UNPUBLISHED, is not QuantizedMeshDTMBest and is not managed by extractable-management.
-      parameters:
-        - $ref: '#/components/parameters/recordId'
-      responses:
-        200:
-          description: Validation result
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/validationResponse'
-        400:
-          description: Bad Request
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/error'
-        500:
-          description: An internal or external service failed
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/error'
   /record/{id}:
     delete:
       operationId: deleteRecord

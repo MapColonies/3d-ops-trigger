@@ -407,69 +407,6 @@ describe('record', function () {
     });
   });
 
-  describe('GET /record/canDelete/{id}', function () {
-    describe('Happy Path 🙂', function () {
-      it('should return 200 and valid for an UNPUBLISHED record', async function () {
-        mockCatalogRecord();
-        mockExtractable(httpStatusCodes.NOT_FOUND);
-
-        const response = await requestSender.canDeleteRecord({ pathParams: { id: recordId } });
-
-        expect(response).toSatisfyApiSpec();
-        expect(response.status).toBe(httpStatusCodes.OK);
-        expect(response.body).toEqual({ isValid: true });
-      });
-
-      it('should return 200 and the reason for a PUBLISHED record', async function () {
-        mockCatalogRecord({ productStatus: 'PUBLISHED' });
-
-        const response = await requestSender.canDeleteRecord({ pathParams: { id: recordId } });
-
-        expect(response).toSatisfyApiSpec();
-        expect(response.body).toEqual({ isValid: false, message: ERROR_DELETE_STATUS });
-      });
-
-      it('should return 200 and the reason for a missing record', async function () {
-        nock(catalogUrl).get(`/metadata/${recordId}`).reply(httpStatusCodes.NOT_FOUND, { message: 'not found' });
-
-        const response = await requestSender.canDeleteRecord({ pathParams: { id: recordId } });
-
-        expect(response).toSatisfyApiSpec();
-        expect(response.body).toEqual({ isValid: false, message: ERROR_RECORD_NOT_FOUND });
-      });
-
-      it('should return 200 and the reason for a record managed by extractable-management', async function () {
-        mockCatalogRecord();
-        mockExtractable(httpStatusCodes.OK);
-
-        const response = await requestSender.canDeleteRecord({ pathParams: { id: recordId } });
-
-        expect(response).toSatisfyApiSpec();
-        expect(response.body).toEqual({ isValid: false, message: ERROR_RECORD_EXTRACTABLE });
-      });
-    });
-
-    describe('Bad Path 😡', function () {
-      it.each(invalidRecordIds)('should return 400 for the record id %s', async function (id) {
-        const response = await requestSender.canDeleteRecord({ pathParams: { id } });
-
-        expect(response).toSatisfyApiSpec();
-        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
-      });
-    });
-
-    describe('Sad Path 😥', function () {
-      it('should return 500 when the catalog is down', async function () {
-        nock(catalogUrl).get(`/metadata/${recordId}`).reply(httpStatusCodes.SERVICE_UNAVAILABLE);
-
-        const response = await requestSender.canDeleteRecord({ pathParams: { id: recordId } });
-
-        expect(response).toSatisfyApiSpec();
-        expect(response.status).toBe(httpStatusCodes.INTERNAL_SERVER_ERROR);
-      });
-    });
-  });
-
   describe('DELETE /record/{id}', function () {
     describe('Happy Path 🙂', function () {
       it('should return 200, set the record to BEING_DELETED and create the 3D-Delete job', async function () {
@@ -505,10 +442,11 @@ describe('record', function () {
 
         expect(response).toSatisfyApiSpec();
         expect(response.status).toBe(httpStatusCodes.NOT_FOUND);
+        expect(response.body).toHaveProperty('message', ERROR_RECORD_NOT_FOUND);
       });
 
-      it('should return 400 for a record that is already being deleted', async function () {
-        mockCatalogRecord({ productStatus: 'BEING_DELETED' });
+      it.each(['PUBLISHED', 'BEING_DELETED'])('should return 400 for a %s record', async function (productStatus) {
+        mockCatalogRecord({ productStatus });
 
         const response = await requestSender.deleteRecord({ pathParams: { id: recordId } });
 
@@ -532,6 +470,16 @@ describe('record', function () {
     });
 
     describe('Sad Path 😥', function () {
+      it('should return 500 without creating a job when the catalog is down', async function () {
+        nock(catalogUrl).get(`/metadata/${recordId}`).reply(httpStatusCodes.SERVICE_UNAVAILABLE);
+
+        const response = await requestSender.deleteRecord({ pathParams: { id: recordId } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.INTERNAL_SERVER_ERROR);
+        expect(jobnik.calls.job).toBeUndefined();
+      });
+
       it('should return 500 and revert the record when the answer of the status change is lost', async function () {
         mockCatalogRecord();
         mockExtractable(httpStatusCodes.NOT_FOUND);

@@ -44,26 +44,6 @@ export type paths = {
     patch?: never;
     trace?: never;
   };
-  '/record/canDelete/{id}': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /**
-     * Check whether a record can be deleted
-     * @description A record can be deleted when it exists, is UNPUBLISHED, is not QuantizedMeshDTMBest and is not managed by extractable-management.
-     */
-    get: operations['canDeleteRecord'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   '/record/{id}': {
     parameters: {
       query?: never;
@@ -264,47 +244,6 @@ export interface operations {
         };
       };
       /** @description An internal or external service (lookup-tables / catalog / Jobnik) or the tileset validator failed */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['error'];
-        };
-      };
-    };
-  };
-  canDeleteRecord: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description The record identifier */
-        id: components['parameters']['recordId'];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Validation result */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['validationResponse'];
-        };
-      };
-      /** @description Bad Request */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['error'];
-        };
-      };
-      /** @description An internal or external service failed */
       500: {
         headers: {
           [name: string]: unknown;

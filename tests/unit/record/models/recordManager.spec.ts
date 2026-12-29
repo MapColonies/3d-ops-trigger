@@ -327,40 +327,6 @@ describe('RecordManager', function () {
     });
   });
 
-  describe('checkDeletion', function () {
-    it('should return valid for a deletable record', async function () {
-      await expect(manager.checkDeletion('rec-1')).resolves.toEqual({ isValid: true });
-      expect(recordValidator.validateDeletable).toHaveBeenCalledWith(record);
-      expect(recordValidator.validateNotExtractable).toHaveBeenCalledWith(record);
-    });
-
-    it('should return the reason when the record cannot be deleted', async function () {
-      recordValidator.validateDeletable.mockImplementation(() => {
-        throw new AppError('badRequest', StatusCodes.BAD_REQUEST, 'only an UNPUBLISHED record can be deleted', true);
-      });
-
-      await expect(manager.checkDeletion('rec-1')).resolves.toEqual({ isValid: false, message: 'only an UNPUBLISHED record can be deleted' });
-    });
-
-    it('should return the reason when extractable-management holds the record', async function () {
-      recordValidator.validateNotExtractable.mockRejectedValue(new AppError('conflict', StatusCodes.CONFLICT, 'extractable', true));
-
-      await expect(manager.checkDeletion('rec-1')).resolves.toEqual({ isValid: false, message: 'extractable' });
-    });
-
-    it('should throw when the catalog fails', async function () {
-      recordValidator.resolveRecord.mockRejectedValue(new AppError('catalog', StatusCodes.INTERNAL_SERVER_ERROR, 'catalog down', true));
-
-      await expect(manager.checkDeletion('rec-1')).rejects.toThrow('catalog down');
-    });
-
-    it('should return the reason when the record does not exist', async function () {
-      recordValidator.resolveRecord.mockRejectedValue(new AppError('notFound', StatusCodes.NOT_FOUND, 'missing', true));
-
-      await expect(manager.checkDeletion('rec-1')).resolves.toEqual({ isValid: false, message: 'missing' });
-    });
-  });
-
   describe('deleteRecord', function () {
     it('should set the record to BEING_DELETED and create the delete job', async function () {
       await expect(manager.deleteRecord('rec-1')).resolves.toEqual(jobResponse);

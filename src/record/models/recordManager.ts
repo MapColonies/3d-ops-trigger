@@ -3,7 +3,7 @@ import type { Logger } from '@map-colonies/js-logger';
 import { inject, injectable } from 'tsyringe';
 import { StatusCodes } from 'http-status-codes';
 import { AppError, payloadFields, pickFields, productShapefileFields, productStatusSchema } from '@map-colonies/3d-shared';
-import type { CatalogRecordResponse, Ingestion3DPayload, JobRecordMetadata, LogContext, ProductShapefileRow } from '@map-colonies/3d-shared';
+import type { Ingestion3DPayload, JobRecordMetadata, LogContext, ProductShapefileRow } from '@map-colonies/3d-shared';
 import type { components } from '@openapi';
 import { SERVICES } from '@common/constants';
 import { ValidationManager } from '../../validator/validationManager';
@@ -65,28 +65,14 @@ export class RecordManager {
     try {
       await this.prepareIngestion(this.validator.parseValidationPayload(payload));
     } catch (err) {
-      const rejection = this.toRejectedResponse(err);
-      this.logger.info({ msg: 'ingestion request is not valid', logContext, payload, reason: rejection.message });
-      return rejection;
+      if (err instanceof AppError && err.status < StatusCodes.INTERNAL_SERVER_ERROR.valueOf()) {
+        this.logger.info({ msg: 'ingestion request is not valid', logContext, payload, reason: err.message });
+        return { isValid: false, message: err.message };
+      }
+      throw err;
     }
 
     this.logger.info({ msg: 'ingestion request is valid', logContext, payload });
-    return { isValid: true };
-  }
-
-  public async checkDeletion(recordId: string): Promise<ValidationResponse> {
-    const logContext = { ...this.logContext, function: this.checkDeletion.name };
-    this.logger.info({ msg: 'checking whether the record can be deleted', logContext, recordId });
-
-    try {
-      await this.resolveDeletableRecord(recordId);
-    } catch (err) {
-      const rejection = this.toRejectedResponse(err);
-      this.logger.info({ msg: 'the record cannot be deleted', logContext, recordId, reason: rejection.message });
-      return rejection;
-    }
-
-    this.logger.info({ msg: 'the record can be deleted', logContext, recordId });
     return { isValid: true };
   }
 
@@ -94,7 +80,9 @@ export class RecordManager {
     const logContext = { ...this.logContext, function: this.deleteRecord.name };
     this.logger.info({ msg: 'creating delete job', logContext, recordId });
 
-    const record = await this.resolveDeletableRecord(recordId);
+    const record = await this.recordValidator.resolveRecord(recordId);
+    this.recordValidator.validateDeletable(record);
+    await this.recordValidator.validateNotExtractable(record);
 
     const jobData = { recordId: record.id, productId: record.productId, productName: record.productName };
     try {
@@ -152,20 +140,6 @@ export class RecordManager {
     await this.validator.validateAgainstServices(payload, productData);
 
     return { relativePaths: files.relativePaths, productData };
-  }
-
-  private async resolveDeletableRecord(recordId: string): Promise<CatalogRecordResponse> {
-    const record = await this.recordValidator.resolveRecord(recordId);
-    this.recordValidator.validateDeletable(record);
-    await this.recordValidator.validateNotExtractable(record);
-    return record;
-  }
-
-  private toRejectedResponse(err: unknown): ValidationResponse {
-    if (err instanceof AppError && err.status < StatusCodes.INTERNAL_SERVER_ERROR.valueOf()) {
-      return { isValid: false, message: err.message };
-    }
-    throw err;
   }
 
   private async revertBeingDeleted(recordId: string): Promise<void> {

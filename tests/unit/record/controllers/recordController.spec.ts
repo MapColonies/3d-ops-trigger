@@ -6,12 +6,11 @@ import type { RecordManager } from '@src/record/models/recordManager';
 
 type Handler = (req: Request, res: Response, next: NextFunction) => unknown;
 
-type ManagerMethod = 'createIngestion' | 'checkIngestion' | 'checkDeletion' | 'deleteRecord' | 'updateMetadata' | 'updateStatus';
+type ManagerMethod = 'createIngestion' | 'checkIngestion' | 'deleteRecord' | 'updateMetadata' | 'updateStatus';
 
 const handlers: [keyof RecordController, ManagerMethod][] = [
   ['createRecord', 'createIngestion'],
   ['validateRecord', 'checkIngestion'],
-  ['canDeleteRecord', 'checkDeletion'],
   ['deleteRecord', 'deleteRecord'],
   ['updateRecord', 'updateMetadata'],
   ['updateRecordStatus', 'updateStatus'],
@@ -29,7 +28,6 @@ describe('RecordController', function () {
     manager = {
       createIngestion: vi.fn().mockResolvedValue({ jobId: 'job-1', status: 'PENDING' }),
       checkIngestion: vi.fn().mockResolvedValue({ isValid: true }),
-      checkDeletion: vi.fn().mockResolvedValue({ isValid: true }),
       deleteRecord: vi.fn().mockResolvedValue({ jobId: 'job-2', status: 'PENDING' }),
       updateMetadata: vi.fn().mockResolvedValue({ message: 'ok' }),
       updateStatus: vi.fn().mockResolvedValue({ message: 'ok' }),
