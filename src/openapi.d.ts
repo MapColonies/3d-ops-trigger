@@ -34,8 +34,8 @@ export type paths = {
     get?: never;
     put?: never;
     /**
-     * Validate an ingestion request without creating a job
-     * @description Runs every check of POST /record. A request that fails a check returns 200 with isValid false and the reason. 400 is only for a body that does not match the schema.
+     * Validate the ingestion files and product without creating a job
+     * @description Runs the checks of POST /record. Only the three paths are required, so it can be called before the user fills the other fields. classification and region are checked against lookup-tables only when they are sent. A request that fails a check returns 200 with isValid false and the reason. 400 is only for a body that does not match the schema.
      */
     post: operations['validateRecord'];
     delete?: never;
@@ -95,7 +95,8 @@ export type components = {
     error: {
       message: string;
     };
-    ingestionPayload: {
+    ingestionPayload: WithRequired<components['schemas']['validationPayload'], 'productType' | 'classification' | 'region'>;
+    validationPayload: {
       /**
        * @description Full share path (must start with the configured base path) to the model inside the data/ folder - a tileset.json (3D Tiles) or a .3tz file (3D Tiles Archive - tileset.json at its root). The model bounding volume (region or sphere) must be covered by the product footprint above the configured intersection percentage
        * @example \\domtest\models\paris\data\tileset.json
@@ -112,7 +113,7 @@ export type components = {
        */
       metadataShapefilePath: string;
       /** @enum {string} */
-      productType:
+      productType?:
         | '3DPhotoRealistic'
         | '3DPhotoRealisticBest'
         | '3DSemantic'
@@ -122,12 +123,12 @@ export type components = {
         | '3DPointCloud';
       productSubType?: string;
       description?: string;
-      region: string[];
+      region?: string[];
       /**
        * @description Classification, a number between 0 and 100 that is one of the lookup-tables classification values
        * @example 4
        */
-      classification: string;
+      classification?: string;
       keywords?: string;
     };
     /** @description The metadata fields to update, at least one */
@@ -220,7 +221,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        'application/json': components['schemas']['ingestionPayload'];
+        'application/json': components['schemas']['validationPayload'];
       };
     };
     responses: {
@@ -421,4 +422,7 @@ export interface operations {
     };
   };
 }
+type WithRequired<T, K extends keyof T> = T & {
+  [P in K]-?: T[P];
+};
 export type TypedRequestHandlers = ImportedTypedRequestHandlers<paths, operations>;
