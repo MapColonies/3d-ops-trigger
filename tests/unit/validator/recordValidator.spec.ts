@@ -100,10 +100,13 @@ describe('RecordValidator', function () {
       await expect(validator.validateRecordUpdate(buildRecord(), { productName: 'paris' })).resolves.toBe(true);
     });
 
-    it('should throw 400 when another record has the product name', async function () {
+    it('should throw 409 when another record has the product name', async function () {
       catalogClient.findRecords.mockResolvedValue([buildRecord({ id: 'rec-2' })]);
 
-      await expect(validator.validateRecordUpdate(buildRecord(), { productName: 'paris' })).rejects.toThrow(ERROR_METADATA_PRODUCT_NAME_UNIQUE);
+      await expect(validator.validateRecordUpdate(buildRecord(), { productName: 'paris' })).rejects.toMatchObject({
+        status: StatusCodes.CONFLICT,
+        message: ERROR_METADATA_PRODUCT_NAME_UNIQUE,
+      });
     });
 
     it('should throw when a running ingestion job has the new product name', async function () {

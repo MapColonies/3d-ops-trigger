@@ -464,18 +464,18 @@ describe('record', function () {
         expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
       });
 
-      it('should return 400 when another record has the product name', async function () {
+      it('should return 409 when another record has the product name', async function () {
         mockCatalogRecord();
         mockCatalogFind([{ id: 'other-record', productName: 'paris-2' }]);
 
         const response = await requestSender.updateRecord({ pathParams: { id: recordId }, requestBody: { productName: 'paris-2' } });
 
         expect(response).toSatisfyApiSpec();
-        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+        expect(response.status).toBe(httpStatusCodes.CONFLICT);
         expect(response.body).toHaveProperty('message', ERROR_METADATA_PRODUCT_NAME_UNIQUE);
       });
 
-      it('should return 400 when a running ingestion job has the product name', async function () {
+      it('should return 409 when a running ingestion job has the product name', async function () {
         mockCatalogRecord();
         mockCatalogFind();
         jobnik.reset([{ id: 'job-0', status: 'IN_PROGRESS', data: { productId: 'OTHER', productName: 'paris-2' } }]);
@@ -483,7 +483,7 @@ describe('record', function () {
         const response = await requestSender.updateRecord({ pathParams: { id: recordId }, requestBody: { productName: 'paris-2' } });
 
         expect(response).toSatisfyApiSpec();
-        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+        expect(response.status).toBe(httpStatusCodes.CONFLICT);
         expect(response.body).toHaveProperty('message', ERROR_JOB_IN_FLIGHT);
       });
 

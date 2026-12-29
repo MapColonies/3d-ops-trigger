@@ -138,6 +138,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/error'
+        409:
+          description: Another record or a running ingestion job already has the product name
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
         500:
           description: An internal or external service failed
           content:

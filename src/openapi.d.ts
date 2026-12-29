@@ -347,6 +347,15 @@ export interface operations {
           'application/json': components['schemas']['error'];
         };
       };
+      /** @description Another record or a running ingestion job already has the product name */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
       /** @description An internal or external service failed */
       500: {
         headers: {
