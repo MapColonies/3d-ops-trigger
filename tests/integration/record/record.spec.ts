@@ -414,6 +414,15 @@ describe('record', function () {
       });
     });
 
+    describe('Bad Path 😡', function () {
+      it.each(invalidRecordIds)('should return 400 for the record id %s', async function (id) {
+        const response = await requestSender.canDeleteRecord({ pathParams: { id } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+      });
+    });
+
     describe('Sad Path 😥', function () {
       it('should return 500 when the catalog is down', async function () {
         nock(catalogUrl).get(`/metadata/${recordId}`).reply(httpStatusCodes.SERVICE_UNAVAILABLE);
@@ -447,6 +456,13 @@ describe('record', function () {
     });
 
     describe('Bad Path 😡', function () {
+      it.each(invalidRecordIds)('should return 400 for the record id %s', async function (id) {
+        const response = await requestSender.deleteRecord({ pathParams: { id } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+      });
+
       it('should return 404 when the record does not exist', async function () {
         nock(catalogUrl).get(`/metadata/${recordId}`).reply(httpStatusCodes.NOT_FOUND, { message: 'not found' });
 
@@ -481,6 +497,34 @@ describe('record', function () {
     });
 
     describe('Sad Path 😥', function () {
+      it('should return 500 and revert the record when the answer of the status change is lost', async function () {
+        mockCatalogRecord();
+        mockExtractable(httpStatusCodes.NOT_FOUND);
+        nock(catalogUrl).patch(`/metadata/status/${recordId}`, { productStatus: 'BEING_DELETED' }).replyWithError('socket hang up');
+        const statuses = mockCatalogStatus();
+
+        const response = await requestSender.deleteRecord({ pathParams: { id: recordId } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.INTERNAL_SERVER_ERROR);
+        expect(statuses).toEqual(['UNPUBLISHED']);
+        expect(jobnik.calls.job).toBeUndefined();
+      });
+
+      it('should return 500 and keep the record BEING_DELETED when sending the delete-files task fails', async function () {
+        mockCatalogRecord();
+        mockExtractable(httpStatusCodes.NOT_FOUND);
+        const statuses = mockCatalogStatus();
+        jobnik.reset([], { failTasksOfStage: 'delete-files' });
+
+        const response = await requestSender.deleteRecord({ pathParams: { id: recordId } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.INTERNAL_SERVER_ERROR);
+        expect(jobnik.calls.status).toBe('ABORTED');
+        expect(statuses).toEqual(['BEING_DELETED']);
+      });
+
       it('should return 500 and revert the record to UNPUBLISHED when Jobnik refuses the tasks', async function () {
         mockCatalogRecord();
         mockExtractable(httpStatusCodes.NOT_FOUND);

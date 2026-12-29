@@ -30,6 +30,7 @@ export interface JobnikCalls {
 
 export interface FakeJobnikOptions {
   failTasks?: boolean;
+  failTasksOfStage?: string;
 }
 
 export interface FakeJobnik {
@@ -43,6 +44,7 @@ export const startFakeJobnik = async (): Promise<FakeJobnik> => {
   let calls: JobnikCalls = { stages: [], stageData: [], tasks: [] };
   let inFlight: unknown[] = [];
   let failTasks = false;
+  let failTasksOfStage: string | undefined;
   const stageTypes = new Map<string, string>();
 
   const server: Server = createServer((req, res) => {
@@ -77,7 +79,7 @@ export const startFakeJobnik = async (): Promise<FakeJobnik> => {
         calls.status = (body as { status: string }).status;
         return send(res, HTTP_OK, {});
       }
-      if (req.method === 'POST' && stageMatch?.[2] !== undefined && failTasks) {
+      if (req.method === 'POST' && stageMatch?.[2] !== undefined && (failTasks || stageTypes.get(stageMatch[1] as string) === failTasksOfStage)) {
         return send(res, HTTP_BAD_REQUEST, { message: 'tasks refused' });
       }
       if (req.method === 'POST' && stageMatch?.[2] !== undefined) {
@@ -101,6 +103,7 @@ export const startFakeJobnik = async (): Promise<FakeJobnik> => {
       fake.calls = calls;
       inFlight = inFlightJobs;
       failTasks = options.failTasks ?? false;
+      failTasksOfStage = options.failTasksOfStage;
       stageTypes.clear();
     },
     close: async (): Promise<void> => new Promise((resolve) => server.close(() => resolve())),

@@ -10,7 +10,7 @@ import type { TilesetReader } from '@src/extractor/tilesetReader';
 import type { TilesetValidator } from '@src/validator/tilesetValidator';
 import type { JobnikClient } from '@src/externalServices/jobnik/jobnikClient';
 import type { RecordValidator } from '@src/validator/recordValidator';
-import { JobNotAbortedError } from '@src/externalServices/jobnik/errors';
+import { JobMayHaveStartedError } from '@src/externalServices/jobnik/errors';
 import type { CatalogClient } from '@src/externalServices/catalog/catalogClient';
 
 describe('RecordManager', function () {
@@ -393,6 +393,14 @@ describe('RecordManager', function () {
       expect(catalogClient.changeStatus).toHaveBeenLastCalledWith('rec-1', 'UNPUBLISHED');
     });
 
+    it('should revert the record to UNPUBLISHED without creating a job when the status change fails', async function () {
+      catalogClient.changeStatus.mockRejectedValueOnce(new Error('answer lost'));
+
+      await expect(manager.deleteRecord('rec-1')).rejects.toThrow('answer lost');
+      expect(catalogClient.changeStatus).toHaveBeenLastCalledWith('rec-1', 'UNPUBLISHED');
+      expect(jobnikClient.createDeleteJob).not.toHaveBeenCalled();
+    });
+
     it('should still throw the job error when the revert fails too', async function () {
       jobnikClient.createDeleteJob.mockRejectedValue(new Error('jobnik down'));
       catalogClient.changeStatus.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('catalog down'));
@@ -400,10 +408,10 @@ describe('RecordManager', function () {
       await expect(manager.deleteRecord('rec-1')).rejects.toThrow('jobnik down');
     });
 
-    it('should keep the record BEING_DELETED when the half-created job could not be aborted', async function () {
-      jobnikClient.createDeleteJob.mockRejectedValue(new JobNotAbortedError('not aborted'));
+    it('should keep the record BEING_DELETED when the delete job may have started', async function () {
+      jobnikClient.createDeleteJob.mockRejectedValue(new JobMayHaveStartedError('may have started'));
 
-      await expect(manager.deleteRecord('rec-1')).rejects.toThrow('not aborted');
+      await expect(manager.deleteRecord('rec-1')).rejects.toThrow('may have started');
       expect(catalogClient.changeStatus).toHaveBeenCalledExactlyOnceWith('rec-1', 'BEING_DELETED');
     });
   });

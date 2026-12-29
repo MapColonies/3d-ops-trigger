@@ -14,7 +14,7 @@ import { ProductReader } from '../../extractor/productReader';
 import { TilesetReader } from '../../extractor/tilesetReader';
 import { JobnikClient } from '../../externalServices/jobnik/jobnikClient';
 import { CatalogClient } from '../../externalServices/catalog/catalogClient';
-import { JobNotAbortedError } from '../../externalServices/jobnik/errors';
+import { JobMayHaveStartedError } from '../../externalServices/jobnik/errors';
 import type { PreparedIngestion } from '../interfaces';
 
 export type IngestionPayload = components['schemas']['ingestionPayload'];
@@ -93,17 +93,17 @@ export class RecordManager {
 
     const record = await this.resolveDeletableRecord(recordId);
 
-    const jobData = { recordId, productId: record.productId, productName: record.productName };
-    await this.catalogClient.changeStatus(recordId, productStatusSchema.enum.BEING_DELETED);
+    const jobData = { recordId: record.id, productId: record.productId, productName: record.productName };
     try {
+      await this.catalogClient.changeStatus(record.id, productStatusSchema.enum.BEING_DELETED);
       return await this.jobnikClient.createDeleteJob(jobData);
     } catch (err) {
-      if (err instanceof JobNotAbortedError) {
-        this.logger.error({ msg: 'the delete job could not be aborted, the record stays BEING_DELETED', logContext, ...jobData, err });
+      if (err instanceof JobMayHaveStartedError) {
+        this.logger.error({ msg: 'the delete job may have started, the record stays BEING_DELETED', logContext, ...jobData, err });
         throw err;
       }
-      this.logger.error({ msg: 'failed creating the delete job, reverting the record status', logContext, ...jobData, err });
-      await this.revertBeingDeleted(recordId);
+      this.logger.error({ msg: 'failed starting the deletion, reverting the record status', logContext, ...jobData, err });
+      await this.revertBeingDeleted(record.id);
       throw err;
     }
   }

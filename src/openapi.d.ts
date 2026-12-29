@@ -76,7 +76,7 @@ export type paths = {
     post?: never;
     /**
      * Start a delete process flow
-     * @description Validates the record can be deleted (exists, UNPUBLISHED, not QuantizedMeshDTMBest, not managed by extractable-management), sets it to BEING_DELETED and creates a Jobnik 3D-Delete job. The status is reverted to UNPUBLISHED when the job cannot be created.
+     * @description Validates the record can be deleted (exists, UNPUBLISHED, not QuantizedMeshDTMBest, not managed by extractable-management), sets it to BEING_DELETED and creates a Jobnik 3D-Delete job. The status is reverted to UNPUBLISHED when the deletion could not start, and stays BEING_DELETED when the job may have started.
      */
     delete: operations['deleteRecord'];
     options?: never;

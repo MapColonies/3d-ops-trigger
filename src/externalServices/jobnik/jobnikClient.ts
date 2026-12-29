@@ -23,7 +23,7 @@ import { ARCHIVE_EXTENSION, TILESET_FILENAME } from '../../extractor/constants';
 import type { JobResponse } from '../../record/models/recordManager';
 import type { RelativePaths } from '../../validator/interfaces';
 import type { ProductIdentity, StagePlan } from './interfaces';
-import { JobNotAbortedError } from './errors';
+import { JobMayHaveStartedError } from './errors';
 import {
   ERROR_JOBNIK_CREATE_JOB,
   ERROR_JOBNIK_JOB_ABORTED,
@@ -122,15 +122,20 @@ export class JobnikClient {
       throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, ERROR_JOBNIK_CREATE_JOB, false);
     }
 
+    let mayHaveStarted = false;
     try {
       const stages = await this.createStages(job.id, plan);
-      await this.createTasksFromLastStage(stages);
+      await this.createTasksFromLastStage(stages.slice(1));
+      mayHaveStarted = true;
+      await this.createTasksFromLastStage(stages.slice(0, 1));
     } catch (err) {
       this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, type, jobId: job.id, ...jobIdentity, err });
-      if (!(await this.abortJob(job.id))) {
-        throw new JobNotAbortedError(`${ERROR_JOBNIK_CREATE_JOB}, job ${job.id} ${ERROR_JOBNIK_JOB_NOT_ABORTED}`);
+      const aborted = await this.abortJob(job.id);
+      const message = `${ERROR_JOBNIK_CREATE_JOB}, job ${job.id} ${aborted ? ERROR_JOBNIK_JOB_ABORTED : ERROR_JOBNIK_JOB_NOT_ABORTED}`;
+      if (mayHaveStarted || !aborted) {
+        throw new JobMayHaveStartedError(message);
       }
-      throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, `${ERROR_JOBNIK_CREATE_JOB}, job ${job.id} ${ERROR_JOBNIK_JOB_ABORTED}`, false);
+      throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, message, false);
     }
 
     this.logger.info({ msg: 'job created', logContext, type, jobId: job.id, ...jobIdentity, stages: plan.map((stage) => stage.type) });

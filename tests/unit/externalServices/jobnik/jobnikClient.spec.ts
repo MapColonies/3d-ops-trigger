@@ -27,6 +27,7 @@ import {
   ERROR_JOBNIK_JOB_NOT_ABORTED,
   DEFAULT_TASK_MAX_ATTEMPTS,
 } from '@src/externalServices/jobnik/constants';
+import { JobMayHaveStartedError } from '@src/externalServices/jobnik/errors';
 
 const sdkMock = vi.hoisted(() => ({
   createJob: vi.fn(),
@@ -386,6 +387,32 @@ describe('JobnikClient', function () {
 
       await expect(client.createDeleteJob(jobData)).rejects.toThrow(`${ERROR_JOBNIK_CREATE_JOB}, job job-1 ${ERROR_JOBNIK_JOB_ABORTED}`);
       expect(sdkMock.PUT).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['finalize', 0, false],
+      ['delete-parts', 1, false],
+      ['delete-files', 2, true],
+    ])('should abort the job when sending the %s task fails, and tell whether it may have started', async function (_, sentTasks, mayHaveStarted) {
+      for (let sent = 0; sent < sentTasks; sent++) {
+        sdkMock.createTasks.mockResolvedValueOnce([]);
+      }
+      sdkMock.createTasks.mockRejectedValueOnce(new Error('answer lost'));
+      const client = await create();
+
+      const error: unknown = await client.createDeleteJob(jobData).catch((err: unknown) => err);
+
+      expect(error).toBeInstanceOf(AppError);
+      expect(error instanceof JobMayHaveStartedError).toBe(mayHaveStarted);
+      expect(sdkMock.PUT).toHaveBeenCalledOnce();
+    });
+
+    it('should tell that the job may have started when it could not be aborted', async function () {
+      sdkMock.createTasks.mockRejectedValueOnce(new Error('jobnik down'));
+      sdkMock.PUT.mockRejectedValueOnce(new Error('abort failed'));
+      const client = await create();
+
+      await expect(client.createDeleteJob(jobData)).rejects.toBeInstanceOf(JobMayHaveStartedError);
     });
   });
 });
