@@ -14,6 +14,7 @@ Entry point for 3D operations — **ingest, delete, update, publish/unpublish**.
 | `/record/{id}` | DELETE | Validate deletability, create Jobnik delete job |
 | `/record/{id}` | PATCH | Update metadata for a record |
 | `/record/status/{id}` | PATCH | Publish / unpublish a record |
+| `/jobs/{jobId}` | GET | Get the type, status and percentage of a 3D job |
 
 Full OpenAPI spec: [openapi3.yaml](/openapi3.yaml). Regenerate types on spec change with `npm run generate:openapi-types`.
 

@@ -24,6 +24,8 @@ import {
   ERROR_JOBNIK_IN_FLIGHT_QUERY,
   ERROR_JOBNIK_JOB_ABORTED,
   ERROR_JOBNIK_JOB_NOT_ABORTED,
+  ERROR_JOBNIK_JOB_NOT_FOUND,
+  ERROR_JOBNIK_JOB_STATUS,
   DEFAULT_TASK_MAX_ATTEMPTS,
 } from '@src/externalServices/jobnik/constants';
 
@@ -350,6 +352,43 @@ describe('JobnikClient', function () {
       const client = await create();
 
       await expect(client.hasInFlightIngestionJob(product)).rejects.toThrow(ERROR_JOBNIK_IN_FLIGHT_QUERY);
+    });
+  });
+
+  describe('getJobStatus', function () {
+    it.each(['3D-Ingestion', '3D-Delete'])('should return the type, status and percentage of a %s job', async function (name) {
+      sdkMock.GET.mockResolvedValue({ data: { id: 'job-1', name, status: 'IN_PROGRESS', percentage: 40 }, response: { status: StatusCodes.OK } });
+      const client = await create();
+
+      await expect(client.getJobStatus('job-1')).resolves.toEqual({ jobId: 'job-1', type: name, status: 'IN_PROGRESS', percentage: 40 });
+      expect(sdkMock.GET).toHaveBeenCalledWith('/v1/jobs/{jobId}', { params: { path: { jobId: 'job-1' } } });
+    });
+
+    it('should throw 404 for a job that is not a 3D job', async function () {
+      sdkMock.GET.mockResolvedValue({
+        data: { id: 'job-1', name: 'Ingestion_New', status: 'IN_PROGRESS', percentage: 40 },
+        response: { status: StatusCodes.OK },
+      });
+      const client = await create();
+
+      await expect(client.getJobStatus('job-1')).rejects.toMatchObject({ status: StatusCodes.NOT_FOUND, message: ERROR_JOBNIK_JOB_NOT_FOUND });
+    });
+
+    it('should throw 404 when Jobnik does not know the job', async function () {
+      sdkMock.GET.mockResolvedValue({ error: { message: 'not found' }, response: { status: StatusCodes.NOT_FOUND } });
+      const client = await create();
+
+      await expect(client.getJobStatus('job-1')).rejects.toMatchObject({ status: StatusCodes.NOT_FOUND, message: ERROR_JOBNIK_JOB_NOT_FOUND });
+    });
+
+    it('should throw 500 when Jobnik fails', async function () {
+      sdkMock.GET.mockResolvedValue({ error: { message: 'boom' }, response: { status: StatusCodes.INTERNAL_SERVER_ERROR } });
+      const client = await create();
+
+      await expect(client.getJobStatus('job-1')).rejects.toMatchObject({
+        status: StatusCodes.INTERNAL_SERVER_ERROR,
+        message: ERROR_JOBNIK_JOB_STATUS,
+      });
     });
   });
 });

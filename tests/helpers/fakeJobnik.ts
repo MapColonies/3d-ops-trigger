@@ -5,6 +5,7 @@ const HTTP_OK = 200;
 const HTTP_CREATED = 201;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
+const HTTP_INTERNAL_SERVER_ERROR = 500;
 
 const readBody = async (req: IncomingMessage): Promise<unknown> => {
   const chunks: Buffer[] = [];
@@ -30,19 +31,21 @@ export interface JobnikCalls {
 
 export interface FakeJobnikOptions {
   failTasks?: boolean;
+  failJobStatus?: boolean;
 }
 
 export interface FakeJobnik {
   url: string;
   calls: JobnikCalls;
-  reset: (inFlightJobs?: unknown[], options?: FakeJobnikOptions) => void;
+  reset: (jobs?: unknown[], options?: FakeJobnikOptions) => void;
   close: () => Promise<void>;
 }
 
 export const startFakeJobnik = async (): Promise<FakeJobnik> => {
   let calls: JobnikCalls = { stages: [], stageData: [], tasks: [] };
-  let inFlight: unknown[] = [];
+  let existingJobs: unknown[] = [];
   let failTasks = false;
+  let failJobStatus = false;
   const stageTypes = new Map<string, string>();
 
   const server: Server = createServer((req, res) => {
@@ -52,7 +55,7 @@ export const startFakeJobnik = async (): Promise<FakeJobnik> => {
       const stageMatch = /^\/v1\/stages\/(stage-\d+)(\/tasks)?$/.exec(path);
 
       if (req.method === 'GET' && path === '/v1/jobs') {
-        return send(res, HTTP_OK, { items: inFlight });
+        return send(res, HTTP_OK, { items: existingJobs });
       }
       if (req.method === 'POST' && path === '/v1/jobs') {
         calls.job = body as JobnikCalls['job'];
@@ -60,6 +63,13 @@ export const startFakeJobnik = async (): Promise<FakeJobnik> => {
       }
       if (req.method === 'GET' && path === '/v1/jobs/job-1') {
         return send(res, HTTP_OK, { id: 'job-1', status: 'PENDING' });
+      }
+      const requestedJob = existingJobs.find((job) => path === `/v1/jobs/${(job as { id: string }).id}`);
+      if (req.method === 'GET' && requestedJob !== undefined && failJobStatus) {
+        return send(res, HTTP_INTERNAL_SERVER_ERROR, { message: 'jobnik failed' });
+      }
+      if (req.method === 'GET' && requestedJob !== undefined) {
+        return send(res, HTTP_OK, requestedJob);
       }
       if (req.method === 'POST' && path === '/v1/jobs/job-1/stage') {
         const { type, data } = body as { type: string; data: Record<string, unknown> };
@@ -96,11 +106,12 @@ export const startFakeJobnik = async (): Promise<FakeJobnik> => {
   const fake: FakeJobnik = {
     url: `http://127.0.0.1:${port}`,
     calls,
-    reset: (inFlightJobs: unknown[] = [], options: FakeJobnikOptions = {}): void => {
+    reset: (jobs: unknown[] = [], options: FakeJobnikOptions = {}): void => {
       calls = { stages: [], stageData: [], tasks: [] };
       fake.calls = calls;
-      inFlight = inFlightJobs;
+      existingJobs = jobs;
       failTasks = options.failTasks ?? false;
+      failJobStatus = options.failJobStatus ?? false;
       stageTypes.clear();
     },
     close: async (): Promise<void> => new Promise((resolve) => server.close(() => resolve())),

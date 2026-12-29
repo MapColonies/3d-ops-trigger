@@ -20,7 +20,7 @@ import {
 import { SERVICES } from '@common/constants';
 import type { ConfigType } from '@common/config';
 import { ARCHIVE_EXTENSION, TILESET_FILENAME } from '../../extractor/constants';
-import type { JobResponse } from '../../record/models/recordManager';
+import type { JobResponse, JobStatusResponse } from '../../record/models/recordManager';
 import type { RelativePaths } from '../../validator/interfaces';
 import type { StagePlan } from './interfaces';
 import {
@@ -28,6 +28,8 @@ import {
   ERROR_JOBNIK_JOB_ABORTED,
   ERROR_JOBNIK_JOB_NOT_ABORTED,
   ERROR_JOBNIK_IN_FLIGHT_QUERY,
+  ERROR_JOBNIK_JOB_NOT_FOUND,
+  ERROR_JOBNIK_JOB_STATUS,
   IN_FLIGHT_JOB_STATUSES,
   JOBS_PAGE_SIZE,
   DEFAULT_TASK_MAX_ATTEMPTS,
@@ -122,6 +124,22 @@ export class JobnikClient {
 
     this.logger.info({ msg: 'ingestion job created', logContext, jobId: job.id, ...jobIdentity, stages: plan.map((stage) => stage.type) });
     return { jobId: job.id, status: job.status };
+  }
+
+  public async getJobStatus(jobId: string): Promise<JobStatusResponse> {
+    const logContext = { ...this.logContext, function: this.getJobStatus.name };
+    const { data, error, response } = await this.sdk.getApiClient().GET('/v1/jobs/{jobId}', { params: { path: { jobId: jobId as JobId } } });
+    if (error !== undefined && response.status !== StatusCodes.NOT_FOUND.valueOf()) {
+      this.logger.error({ msg: ERROR_JOBNIK_JOB_STATUS, logContext, jobId, err: error });
+      throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, ERROR_JOBNIK_JOB_STATUS, false);
+    }
+
+    const type = Object.values(JOB_TYPES).find((jobType) => jobType === data?.name);
+    if (data === undefined || type === undefined) {
+      this.logger.error({ msg: ERROR_JOBNIK_JOB_NOT_FOUND, logContext, jobId, jobName: data?.name });
+      throw new AppError('notFound', StatusCodes.NOT_FOUND, ERROR_JOBNIK_JOB_NOT_FOUND, true);
+    }
+    return { jobId: data.id, type, status: data.status, percentage: data.percentage };
   }
 
   private async createStages(jobId: JobId, plan: StagePlan[]): Promise<{ stageId: StageId; stage: StagePlan }[]> {

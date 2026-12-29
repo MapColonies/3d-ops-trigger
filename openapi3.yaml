@@ -132,6 +132,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/error'
+  /jobs/{jobId}:
+    get:
+      operationId: getJobStatus
+      tags:
+        - jobs
+      summary: Get the status of a 3D job
+      description: Returns the status of a 3D-Ingestion or 3D-Delete job. Any other Jobnik job is reported as not found.
+      parameters:
+        - $ref: '#/components/parameters/jobId'
+      responses:
+        200:
+          description: Job status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/jobStatusResponse'
+        400:
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        404:
+          description: Job not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        500:
+          description: Jobnik failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
 security:
   - {}
 components:
@@ -143,6 +177,14 @@ components:
       description: The record identifier
       schema:
         type: string
+    jobId:
+      name: jobId
+      in: path
+      required: true
+      description: The Jobnik job identifier
+      schema:
+        type: string
+        format: uuid
   schemas:
     error:
       type: object
@@ -229,6 +271,26 @@ components:
           type: string
         status:
           type: string
+    jobStatusResponse:
+      type: object
+      required:
+        - jobId
+        - type
+        - status
+        - percentage
+      properties:
+        jobId:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum:
+            - 3D-Ingestion
+            - 3D-Delete
+        status:
+          type: string
+        percentage:
+          type: number
     ackResponse:
       type: object
       required:

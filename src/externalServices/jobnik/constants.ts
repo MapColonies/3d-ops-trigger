@@ -9,3 +9,5 @@ export const ERROR_JOBNIK_CREATE_JOB = 'failed creating the ingestion job in Job
 export const ERROR_JOBNIK_JOB_ABORTED = 'was aborted';
 export const ERROR_JOBNIK_JOB_NOT_ABORTED = 'could not be aborted, abort it in Jobnik before ingesting this product again';
 export const ERROR_JOBNIK_IN_FLIGHT_QUERY = 'failed querying Jobnik for in-flight jobs';
+export const ERROR_JOBNIK_JOB_NOT_FOUND = 'the 3D job does not exist in Jobnik';
+export const ERROR_JOBNIK_JOB_STATUS = 'failed getting the job status from Jobnik';
