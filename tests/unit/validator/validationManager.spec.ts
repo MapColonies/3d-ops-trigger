@@ -66,6 +66,34 @@ describe('ValidationManager', function () {
     await expect(parseAndValidate(buildValidPayload(), product)).resolves.toMatchObject({ classification: '4', region: ['France'] });
   });
 
+  describe('parseValidationPayload', function () {
+    const { modelPath, productShapefilePath, metadataShapefilePath } = buildValidPayload();
+    const pathsOnly = { modelPath, productShapefilePath, metadataShapefilePath };
+
+    it('should accept only the paths and check only the product against the services', async function () {
+      const payload = validator.parseValidationPayload(pathsOnly);
+
+      await expect(validator.validateAgainstServices(payload, product)).resolves.toBe(true);
+      expect(payload).toEqual(pathsOnly);
+      expect(findRecords).toHaveBeenCalledWith({ productId: product.productId });
+      expect(findRecords).toHaveBeenCalledWith({ productName: product.productName });
+      expect(hasInFlightIngestionJob).toHaveBeenCalledWith(product);
+    });
+
+    it.each(['modelPath', 'productShapefilePath', 'metadataShapefilePath'])('should throw 400 when %s is missing', function (field) {
+      expect(() => validator.parseValidationPayload({ ...pathsOnly, [field]: undefined })).toThrow(`${field}: Required`);
+    });
+
+    it.each([
+      { field: 'classification', value: '99', message: 'classification is not a valid value. Optional values: 4' },
+      { field: 'region', value: ['Atlantis'], message: 'region contains invalid values: Atlantis. Optional values: France,USA' },
+    ])('should still check $field when it is sent', async function ({ field, value, message }) {
+      const payload = validator.parseValidationPayload({ ...pathsOnly, [field]: value });
+
+      await expect(validator.validateAgainstServices(payload, product)).rejects.toThrow(message);
+    });
+  });
+
   it('should throw 400 when a required form field is missing', async function () {
     const metadata = buildValidPayload();
     delete metadata.classification;

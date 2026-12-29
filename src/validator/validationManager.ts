@@ -2,7 +2,7 @@ import type { Logger } from '@map-colonies/js-logger';
 import { StatusCodes } from 'http-status-codes';
 import { inject, injectable } from 'tsyringe';
 import { ingestion3DPayloadSchema, AppError, type Ingestion3DPayload, type LogContext, type ProductShapefileRow } from '@map-colonies/3d-shared';
-import type { ZodError } from 'zod';
+import type { ZodError, ZodType, ZodTypeDef } from 'zod';
 import { area, feature, featureCollection, intersect, union } from '@turf/turf';
 import type { MultiPolygon, Polygon } from 'geojson';
 import { SERVICES } from '@common/constants';
@@ -11,6 +11,7 @@ import { ERROR_FOOTPRINT_COVERAGE_FAILED, ERROR_FOOTPRINT_FAR_FROM_MODEL } from 
 import { LookupTablesClient } from '../externalServices/lookupTables/lookupTablesClient';
 import { CatalogClient } from '../externalServices/catalog/catalogClient';
 import { JobnikClient } from '../externalServices/jobnik/jobnikClient';
+import { validationPayloadSchema, type ParsedValidationPayload } from './schemas';
 
 const FULL_COVERAGE_PERCENT = 100;
 const COVERAGE_DECIMALS = 2;
@@ -39,27 +40,31 @@ export class ValidationManager {
   }
 
   public parseIngestionPayload(payload: Record<string, unknown>): Ingestion3DPayload {
-    const logContext = { ...this.logContext, function: this.parseIngestionPayload.name };
-    const parsed = ingestion3DPayloadSchema.safeParse(payload);
-    if (!parsed.success) {
-      const message = this.formatIssues(parsed.error);
-      this.logger.error({ msg: 'metadata schema validation failed', logContext, issues: message });
-      throw new AppError('badRequest', StatusCodes.BAD_REQUEST, message, true);
-    }
-    return parsed.data;
+    return this.parsePayload(ingestion3DPayloadSchema, payload);
   }
 
-  public async validateAgainstServices(ingestionPayload: Ingestion3DPayload, product: ProductShapefileRow): Promise<boolean> {
+  public parseValidationPayload(payload: Record<string, unknown>): ParsedValidationPayload {
+    return this.parsePayload(validationPayloadSchema, payload);
+  }
+
+  public async validateAgainstServices(payload: ParsedValidationPayload, product: ProductShapefileRow): Promise<boolean> {
     const logContext = { ...this.logContext, function: this.validateAgainstServices.name };
     this.logger.info({ msg: 'validating the ingestion against lookup-tables, catalog and Jobnik', logContext });
 
-    const results = await Promise.allSettled([
-      this.validateClassification(ingestionPayload.classification),
-      this.validateRegion(ingestionPayload.region),
+    const validations: Promise<unknown>[] = [];
+    if (payload.classification !== undefined) {
+      validations.push(this.validateClassification(payload.classification));
+    }
+    if (payload.region !== undefined) {
+      validations.push(this.validateRegion(payload.region));
+    }
+    validations.push(
       this.validateProductIdUnique(product.productId),
       this.validateProductNameUnique(product.productName),
-      this.validateNoInFlightJob(product),
-    ]);
+      this.validateNoInFlightJob(product)
+    );
+
+    const results = await Promise.allSettled(validations);
     const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
     if (failure) {
       throw failure.reason as Error;
@@ -94,6 +99,17 @@ export class ValidationManager {
       throw new AppError('badRequest', StatusCodes.BAD_REQUEST, message, true);
     }
     return true;
+  }
+
+  private parsePayload<Payload>(schema: ZodType<Payload, ZodTypeDef, unknown>, payload: Record<string, unknown>): Payload {
+    const logContext = { ...this.logContext, function: this.parsePayload.name };
+    const parsed = schema.safeParse(payload);
+    if (!parsed.success) {
+      const message = this.formatIssues(parsed.error);
+      this.logger.error({ msg: 'metadata schema validation failed', logContext, issues: message });
+      throw new AppError('badRequest', StatusCodes.BAD_REQUEST, message, true);
+    }
+    return parsed.data;
   }
 
   private calculateCoverage(footprint: Polygon | MultiPolygon, modelPolygon: Polygon): number | null {

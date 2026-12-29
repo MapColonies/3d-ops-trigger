@@ -2,7 +2,7 @@ import { jsLogger } from '@map-colonies/js-logger';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { AppError } from '@map-colonies/3d-shared';
 import { StatusCodes } from 'http-status-codes';
-import { RecordManager, type IngestionPayload } from '@src/record/models/recordManager';
+import { RecordManager, type IngestionPayload, type ValidationPayload } from '@src/record/models/recordManager';
 import type { ValidationManager } from '@src/validator/validationManager';
 import type { FilesValidator } from '@src/validator/filesValidator';
 import type { ProductReader } from '@src/extractor/productReader';
@@ -14,6 +14,7 @@ describe('RecordManager', function () {
   let manager: RecordManager;
   let validator: {
     parseIngestionPayload: ReturnType<typeof vi.fn>;
+    parseValidationPayload: ReturnType<typeof vi.fn>;
     validateAgainstServices: ReturnType<typeof vi.fn>;
     validateFootprint: ReturnType<typeof vi.fn>;
   };
@@ -50,6 +51,7 @@ describe('RecordManager', function () {
   beforeEach(async function () {
     validator = {
       parseIngestionPayload: vi.fn((payload: unknown) => payload),
+      parseValidationPayload: vi.fn((payload: unknown) => payload),
       validateAgainstServices: vi.fn().mockResolvedValue(true),
       validateFootprint: vi.fn().mockReturnValue(true),
     };
@@ -265,17 +267,16 @@ describe('RecordManager', function () {
   });
 
   describe('checkIngestion', function () {
-    const payload: IngestionPayload = {
+    const payload: ValidationPayload = {
       modelPath: 'paris/data/tileset.json',
       productShapefilePath: 'paris/shape/Product.shp',
       metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
-      productType: '3DPhotoRealistic',
-      classification: '4',
-      region: ['France'],
     };
 
     it('should run the ingestion checks and return valid without creating a job', async function () {
       await expect(manager.checkIngestion(payload)).resolves.toEqual({ isValid: true });
+      expect(validator.parseValidationPayload).toHaveBeenCalledWith(payload);
+      expect(validator.parseIngestionPayload).not.toHaveBeenCalled();
       expect(filesValidator.validateIngestionFiles).toHaveBeenCalledWith(files);
       expect(tilesetValidator.validate).toHaveBeenCalledWith(files.modelPath);
       expect(tilesetValidator.validateProductTilesVersion).toHaveBeenCalledWith('1.1', tileset, files.modelPath);
