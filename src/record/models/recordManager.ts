@@ -2,16 +2,18 @@ import { randomUUID } from 'node:crypto';
 import type { Logger } from '@map-colonies/js-logger';
 import { inject, injectable } from 'tsyringe';
 import { StatusCodes } from 'http-status-codes';
-import { AppError, payloadFields, pickFields, productShapefileFields } from '@map-colonies/3d-shared';
+import { AppError, payloadFields, pickFields, productShapefileFields, productStatusSchema } from '@map-colonies/3d-shared';
 import type { Ingestion3DPayload, JobRecordMetadata, LogContext, ProductShapefileRow } from '@map-colonies/3d-shared';
 import type { components } from '@openapi';
 import { SERVICES } from '@common/constants';
 import { ValidationManager } from '../../validator/validationManager';
 import { FilesValidator } from '../../validator/filesValidator';
 import { TilesetValidator } from '../../validator/tilesetValidator';
+import { RecordValidator } from '../../validator/recordValidator';
 import { ProductReader } from '../../extractor/productReader';
 import { TilesetReader } from '../../extractor/tilesetReader';
 import { JobnikClient } from '../../externalServices/jobnik/jobnikClient';
+import { CatalogClient } from '../../externalServices/catalog/catalogClient';
 import type { PreparedIngestion } from '../interfaces';
 
 export type IngestionPayload = components['schemas']['ingestionPayload'];
@@ -32,7 +34,9 @@ export class RecordManager {
     @inject(ProductReader) private readonly productReader: ProductReader,
     @inject(TilesetReader) private readonly tilesetReader: TilesetReader,
     @inject(TilesetValidator) private readonly tilesetValidator: TilesetValidator,
-    @inject(JobnikClient) private readonly jobnikClient: JobnikClient
+    @inject(JobnikClient) private readonly jobnikClient: JobnikClient,
+    @inject(RecordValidator) private readonly recordValidator: RecordValidator,
+    @inject(CatalogClient) private readonly catalogClient: CatalogClient
   ) {
     this.logContext = {
       fileName: __filename,
@@ -74,16 +78,30 @@ export class RecordManager {
     return { jobId: 'stub-delete-job-id', status: 'PENDING' };
   }
 
-  public updateMetadata(id: string, update: UpdatePayload): AckResponse {
+  public async updateMetadata(recordId: string, update: UpdatePayload): Promise<AckResponse> {
     const logContext = { ...this.logContext, function: this.updateMetadata.name };
-    this.logger.info({ msg: 'updating record metadata', logContext, recordId: id, fields: Object.keys(update) });
-    return { message: `metadata update accepted for record ${id}` };
+    this.logger.info({ msg: 'updating record metadata', logContext, recordId, update });
+
+    const recordUpdate = this.recordValidator.parseRecordUpdate(update);
+    const record = await this.recordValidator.resolveRecord(recordId);
+    this.recordValidator.validateNotBeingDeleted(record);
+    await this.recordValidator.validateRecordUpdate(record, recordUpdate);
+
+    await this.catalogClient.updateRecord(recordId, recordUpdate);
+    this.logger.info({ msg: 'record metadata updated', logContext, recordId, fields: Object.keys(recordUpdate) });
+    return { message: `metadata updated for record ${recordId}` };
   }
 
-  public updateStatus(id: string, payload: StatusPayload): AckResponse {
+  public async updateStatus(recordId: string, payload: StatusPayload): Promise<AckResponse> {
     const logContext = { ...this.logContext, function: this.updateStatus.name };
-    this.logger.info({ msg: 'updating record status', logContext, recordId: id, status: payload.status });
-    return { message: `status ${payload.status} accepted for record ${id}` };
+    this.logger.info({ msg: 'updating record status', logContext, recordId, status: payload.status });
+
+    const record = await this.recordValidator.resolveRecord(recordId);
+    this.recordValidator.validateNotBeingDeleted(record);
+
+    await this.catalogClient.changeStatus(recordId, productStatusSchema.enum[payload.status]);
+    this.logger.info({ msg: 'record status updated', logContext, recordId, status: payload.status });
+    return { message: `status ${payload.status} set for record ${recordId}` };
   }
 
   private async prepareIngestion(payload: IngestionPayload): Promise<PreparedIngestion> {

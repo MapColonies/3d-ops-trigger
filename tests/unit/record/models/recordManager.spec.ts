@@ -9,6 +9,8 @@ import type { ProductReader } from '@src/extractor/productReader';
 import type { TilesetReader } from '@src/extractor/tilesetReader';
 import type { TilesetValidator } from '@src/validator/tilesetValidator';
 import type { JobnikClient } from '@src/externalServices/jobnik/jobnikClient';
+import type { RecordValidator } from '@src/validator/recordValidator';
+import type { CatalogClient } from '@src/externalServices/catalog/catalogClient';
 
 describe('RecordManager', function () {
   let manager: RecordManager;
@@ -18,6 +20,13 @@ describe('RecordManager', function () {
     validateFootprint: ReturnType<typeof vi.fn>;
   };
   let jobnikClient: { createIngestionJob: ReturnType<typeof vi.fn> };
+  let recordValidator: {
+    resolveRecord: ReturnType<typeof vi.fn>;
+    parseRecordUpdate: ReturnType<typeof vi.fn>;
+    validateNotBeingDeleted: ReturnType<typeof vi.fn>;
+    validateRecordUpdate: ReturnType<typeof vi.fn>;
+  };
+  let catalogClient: { updateRecord: ReturnType<typeof vi.fn>; changeStatus: ReturnType<typeof vi.fn> };
   let filesValidator: { resolveIngestionFiles: ReturnType<typeof vi.fn>; validateIngestionFiles: ReturnType<typeof vi.fn> };
   let productReader: { read: ReturnType<typeof vi.fn> };
   let tilesetReader: { readTileset: ReturnType<typeof vi.fn>; calculateModelPolygon: ReturnType<typeof vi.fn> };
@@ -46,6 +55,7 @@ describe('RecordManager', function () {
   const footprint = { type: 'Polygon', coordinates: [[[2.33, 48.85]]] };
   const modelPolygon = { type: 'Polygon', coordinates: [[[2.34, 48.86]]] };
   const tileset = { asset: { version: '1.0' } };
+  const record = { id: 'rec-1', productId: 'p-1', productName: 'paris', productStatus: 'UNPUBLISHED', productType: '3DPhotoRealistic' };
 
   beforeEach(async function () {
     validator = {
@@ -54,6 +64,13 @@ describe('RecordManager', function () {
       validateFootprint: vi.fn().mockReturnValue(true),
     };
     jobnikClient = { createIngestionJob: vi.fn().mockResolvedValue(jobResponse) };
+    recordValidator = {
+      resolveRecord: vi.fn().mockResolvedValue(record),
+      parseRecordUpdate: vi.fn((update: unknown) => update),
+      validateNotBeingDeleted: vi.fn().mockReturnValue(true),
+      validateRecordUpdate: vi.fn().mockResolvedValue(true),
+    };
+    catalogClient = { updateRecord: vi.fn().mockResolvedValue(undefined), changeStatus: vi.fn().mockResolvedValue(undefined) };
     filesValidator = { resolveIngestionFiles: vi.fn().mockReturnValue(files), validateIngestionFiles: vi.fn().mockResolvedValue(true) };
     productReader = { read: vi.fn().mockResolvedValue({ ...product, footprint }) };
     tilesetReader = { readTileset: vi.fn().mockResolvedValue(tileset), calculateModelPolygon: vi.fn().mockReturnValue(modelPolygon) };
@@ -68,7 +85,9 @@ describe('RecordManager', function () {
       productReader as unknown as ProductReader,
       tilesetReader as unknown as TilesetReader,
       tilesetValidator as unknown as TilesetValidator,
-      jobnikClient as unknown as JobnikClient
+      jobnikClient as unknown as JobnikClient,
+      recordValidator as unknown as RecordValidator,
+      catalogClient as unknown as CatalogClient
     );
   });
 
@@ -312,18 +331,41 @@ describe('RecordManager', function () {
   });
 
   describe('updateMetadata', function () {
-    it('should return an ack referencing the record id', function () {
-      const result = manager.updateMetadata('rec-1', { description: 'x' });
+    it('should validate the update and send it to the catalog', async function () {
+      const result = await manager.updateMetadata('rec-1', { description: 'x' });
 
       expect(result.message).toContain('rec-1');
+      expect(recordValidator.validateNotBeingDeleted).toHaveBeenCalledWith(record);
+      expect(recordValidator.validateRecordUpdate).toHaveBeenCalledWith(record, { description: 'x' });
+      expect(catalogClient.updateRecord).toHaveBeenCalledWith('rec-1', { description: 'x' });
+    });
+
+    it('should not read the record when the update is invalid', async function () {
+      recordValidator.parseRecordUpdate.mockImplementation(() => {
+        throw new Error('invalid update');
+      });
+
+      await expect(manager.updateMetadata('rec-1', { region: [] })).rejects.toThrow('invalid update');
+      expect(recordValidator.resolveRecord).not.toHaveBeenCalled();
     });
   });
 
   describe('updateStatus', function () {
-    it('should return an ack referencing the requested status', function () {
-      const result = manager.updateStatus('rec-1', { status: 'PUBLISHED' });
+    it('should validate the record and change its status in the catalog', async function () {
+      const result = await manager.updateStatus('rec-1', { status: 'PUBLISHED' });
 
       expect(result.message).toContain('PUBLISHED');
+      expect(recordValidator.validateNotBeingDeleted).toHaveBeenCalledWith(record);
+      expect(catalogClient.changeStatus).toHaveBeenCalledWith('rec-1', 'PUBLISHED');
+    });
+
+    it('should not change the status of a record that is being deleted', async function () {
+      recordValidator.validateNotBeingDeleted.mockImplementation(() => {
+        throw new Error('being deleted');
+      });
+
+      await expect(manager.updateStatus('rec-1', { status: 'UNPUBLISHED' })).rejects.toThrow('being deleted');
+      expect(catalogClient.changeStatus).not.toHaveBeenCalled();
     });
   });
 });
