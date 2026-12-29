@@ -27,6 +27,12 @@ let lookupTables: LookupTablesConfig;
 let catalogUrl: string;
 let extractableUrl: string;
 const recordId = '0b2f7f8e-4c8e-4f7c-9a52-6a1f3c2d9e10';
+const invalidRecordIds = [
+  'not-a-uuid',
+  encodeURIComponent(`${recordId}?x=1`),
+  encodeURIComponent(`${recordId}#x`),
+  encodeURIComponent(`${recordId}/../${recordId}`),
+];
 let jobnik: FakeJobnik;
 
 const mockLookupTables = (): void => {
@@ -369,7 +375,7 @@ describe('record', function () {
   describe('DELETE /record/{id}', function () {
     describe('Happy Path 🙂', function () {
       it('should return 200 and a job response', async function () {
-        const response = await requestSender.deleteRecord({ pathParams: { id: 'rec-1' } });
+        const response = await requestSender.deleteRecord({ pathParams: { id: recordId } });
 
         expect(response).toSatisfyApiSpec();
         expect(response.status).toBe(httpStatusCodes.OK);
@@ -406,6 +412,13 @@ describe('record', function () {
     });
 
     describe('Bad Path 😡', function () {
+      it.each(invalidRecordIds)('should return 400 for the record id %s', async function (id) {
+        const response = await requestSender.updateRecord({ pathParams: { id }, requestBody: { description: 'x' } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+      });
+
       it('should return 400 for a field that cannot be updated', async function () {
         const response = await requestSender.updateRecord({
           pathParams: { id: recordId },
@@ -519,6 +532,13 @@ describe('record', function () {
     });
 
     describe('Bad Path 😡', function () {
+      it.each(invalidRecordIds)('should return 400 for the record id %s', async function (id) {
+        const response = await requestSender.updateRecordStatus({ pathParams: { id }, requestBody: { status: 'PUBLISHED' } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+      });
+
       it('should return 400 for an invalid status value', async function () {
         const response = await requestSender.updateRecordStatus({
           pathParams: { id: recordId },
