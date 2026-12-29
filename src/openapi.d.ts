@@ -24,6 +24,26 @@ export type paths = {
     patch?: never;
     trace?: never;
   };
+  '/record/validate': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Validate an ingestion request without creating a job
+     * @description Runs every check of POST /record. A request that fails a check returns 200 with isValid false and the reason. 400 is only for a body that does not match the schema.
+     */
+    post: operations['validateRecord'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/record/{id}': {
     parameters: {
       query?: never;
@@ -116,6 +136,11 @@ export type components = {
       jobId: string;
       status: string;
     };
+    validationResponse: {
+      isValid: boolean;
+      /** @description Why the request is not valid, only when isValid is false */
+      message?: string;
+    };
     ackResponse: {
       message: string;
     };
@@ -151,6 +176,48 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['jobResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+      /** @description An internal or external service (lookup-tables / catalog / Jobnik) or the tileset validator failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+    };
+  };
+  validateRecord: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ingestionPayload'];
+      };
+    };
+    responses: {
+      /** @description Validation result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['validationResponse'];
         };
       };
       /** @description Bad Request */

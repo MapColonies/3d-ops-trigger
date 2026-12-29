@@ -1,5 +1,7 @@
 import { jsLogger } from '@map-colonies/js-logger';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { AppError } from '@map-colonies/3d-shared';
+import { StatusCodes } from 'http-status-codes';
 import { RecordManager, type IngestionPayload } from '@src/record/models/recordManager';
 import type { ValidationManager } from '@src/validator/validationManager';
 import type { FilesValidator } from '@src/validator/filesValidator';
@@ -259,6 +261,44 @@ describe('RecordManager', function () {
       expect(tilesetValidator.validateProductTilesVersion).toHaveBeenCalledWith('1.1', tileset, files.modelPath);
       expect(validator.validateAgainstServices).not.toHaveBeenCalled();
       expect(jobnikClient.createIngestionJob).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('checkIngestion', function () {
+    const payload: IngestionPayload = {
+      modelPath: 'paris/data/tileset.json',
+      productShapefilePath: 'paris/shape/Product.shp',
+      metadataShapefilePath: 'paris/shape/ShapeMetadata.shp',
+      productType: '3DPhotoRealistic',
+      classification: '4',
+      region: ['France'],
+    };
+
+    it('should run the ingestion checks and return valid without creating a job', async function () {
+      await expect(manager.checkIngestion(payload)).resolves.toEqual({ isValid: true });
+      expect(filesValidator.validateIngestionFiles).toHaveBeenCalledWith(files);
+      expect(tilesetValidator.validate).toHaveBeenCalledWith(files.modelPath);
+      expect(tilesetValidator.validateProductTilesVersion).toHaveBeenCalledWith('1.1', tileset, files.modelPath);
+      expect(validator.validateFootprint).toHaveBeenCalledWith(footprint, modelPolygon);
+      expect(validator.validateAgainstServices).toHaveBeenCalledWith(payload, { ...product, footprint });
+      expect(jobnikClient.createIngestionJob).not.toHaveBeenCalled();
+    });
+
+    it('should return the reason when a check rejects the request', async function () {
+      validator.validateFootprint.mockImplementation(() => {
+        throw new AppError('badRequest', StatusCodes.BAD_REQUEST, 'low coverage', true);
+      });
+
+      await expect(manager.checkIngestion(payload)).resolves.toEqual({ isValid: false, message: 'low coverage' });
+    });
+
+    it.each([
+      ['a service fails', new AppError('catalog', StatusCodes.INTERNAL_SERVER_ERROR, 'catalog down', true)],
+      ['the error is unexpected', new Error('boom')],
+    ])('should throw when %s', async function (_, error) {
+      validator.validateAgainstServices.mockRejectedValue(error);
+
+      await expect(manager.checkIngestion(payload)).rejects.toThrow(error);
     });
   });
 
