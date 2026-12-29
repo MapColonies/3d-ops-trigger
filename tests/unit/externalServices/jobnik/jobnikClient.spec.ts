@@ -10,6 +10,7 @@ import {
   emptyDataSchema,
   finalizeIngestionStageSchema,
   ingestionJobDataSchema,
+  jobDataSchema,
   metadataShapefileStageSchema,
   sourceDestSchema,
   type JobRecordMetadata,
@@ -26,6 +27,7 @@ import {
   ERROR_JOBNIK_JOB_NOT_ABORTED,
   DEFAULT_TASK_MAX_ATTEMPTS,
 } from '@src/externalServices/jobnik/constants';
+import { JobMayHaveStartedError } from '@src/externalServices/jobnik/errors';
 
 const sdkMock = vi.hoisted(() => ({
   createJob: vi.fn(),
@@ -350,6 +352,67 @@ describe('JobnikClient', function () {
       const client = await create();
 
       await expect(client.hasInFlightIngestionJob(product)).rejects.toThrow(ERROR_JOBNIK_IN_FLIGHT_QUERY);
+    });
+  });
+
+  describe('createDeleteJob', function () {
+    const jobData = { recordId, productId: 'P_1', productName: 'paris' };
+
+    it('should create the 3D-Delete job with its three stages in order', async function () {
+      const client = await create();
+
+      const result = await client.createDeleteJob(jobData);
+
+      expect(result).toEqual({ jobId: 'job-1', status: 'PENDING' });
+      expect(sdkMock.createJob).toHaveBeenCalledWith({ name: '3D-Delete', data: jobData, userMetadata: {} });
+      expect(jobDataSchema.safeParse(jobData).success).toBe(true);
+      expect(createdStageTypes()).toEqual([STAGE_TYPES.deleteFiles, STAGE_TYPES.deleteParts, STAGE_TYPES.finalize]);
+    });
+
+    it('should give only delete-files stage data, and every task empty data, from the last stage to the first', async function () {
+      const client = await create();
+
+      await client.createDeleteJob(jobData);
+
+      expect(deleteFilesStageSchema.parse(stageOf(STAGE_TYPES.deleteFiles))).toEqual({ storageProvider: 'S3', dir: recordId });
+      expect(emptyDataSchema.parse(stageOf(STAGE_TYPES.deleteParts))).toEqual({});
+      expect(emptyDataSchema.parse(stageOf(STAGE_TYPES.finalize))).toEqual({});
+      expect(taskCalls().map((call) => call.type)).toEqual([STAGE_TYPES.finalize, STAGE_TYPES.deleteParts, STAGE_TYPES.deleteFiles]);
+      expect(taskCalls().filter(({ data }) => !emptyDataSchema.safeParse(data).success)).toEqual([]);
+    });
+
+    it('should abort the job and throw 500 when creating a task fails', async function () {
+      sdkMock.createTasks.mockRejectedValueOnce(new Error('jobnik down'));
+      const client = await create();
+
+      await expect(client.createDeleteJob(jobData)).rejects.toThrow(`${ERROR_JOBNIK_CREATE_JOB}, job job-1 ${ERROR_JOBNIK_JOB_ABORTED}`);
+      expect(sdkMock.PUT).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['finalize', 0, false],
+      ['delete-parts', 1, false],
+      ['delete-files', 2, true],
+    ])('should abort the job when sending the %s task fails, and tell whether it may have started', async function (_, sentTasks, mayHaveStarted) {
+      for (let sent = 0; sent < sentTasks; sent++) {
+        sdkMock.createTasks.mockResolvedValueOnce([]);
+      }
+      sdkMock.createTasks.mockRejectedValueOnce(new Error('answer lost'));
+      const client = await create();
+
+      const error: unknown = await client.createDeleteJob(jobData).catch((err: unknown) => err);
+
+      expect(error).toBeInstanceOf(AppError);
+      expect(error instanceof JobMayHaveStartedError).toBe(mayHaveStarted);
+      expect(sdkMock.PUT).toHaveBeenCalledOnce();
+    });
+
+    it('should tell that the job may have started when it could not be aborted', async function () {
+      sdkMock.createTasks.mockRejectedValueOnce(new Error('jobnik down'));
+      sdkMock.PUT.mockRejectedValueOnce(new Error('abort failed'));
+      const client = await create();
+
+      await expect(client.createDeleteJob(jobData)).rejects.toBeInstanceOf(JobMayHaveStartedError);
     });
   });
 });

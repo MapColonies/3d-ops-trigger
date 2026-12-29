@@ -14,6 +14,7 @@ import { ProductReader } from '../../extractor/productReader';
 import { TilesetReader } from '../../extractor/tilesetReader';
 import { JobnikClient } from '../../externalServices/jobnik/jobnikClient';
 import { CatalogClient } from '../../externalServices/catalog/catalogClient';
+import { JobMayHaveStartedError } from '../../externalServices/jobnik/errors';
 import type { ParsedValidationPayload } from '../../validator/schemas';
 import type { PreparedIngestion } from '../interfaces';
 
@@ -75,10 +76,27 @@ export class RecordManager {
     return { isValid: true };
   }
 
-  public deleteRecord(id: string): JobResponse {
+  public async deleteRecord(recordId: string): Promise<JobResponse> {
     const logContext = { ...this.logContext, function: this.deleteRecord.name };
-    this.logger.info({ msg: 'creating delete job', logContext, recordId: id });
-    return { jobId: 'stub-delete-job-id', status: 'PENDING' };
+    this.logger.info({ msg: 'creating delete job', logContext, recordId });
+
+    const record = await this.recordValidator.resolveRecord(recordId);
+    this.recordValidator.validateDeletable(record);
+    await this.recordValidator.validateNotExtractable(record);
+
+    const jobData = { recordId: record.id, productId: record.productId, productName: record.productName };
+    try {
+      await this.catalogClient.changeStatus(record.id, productStatusSchema.enum.BEING_DELETED);
+      return await this.jobnikClient.createDeleteJob(jobData);
+    } catch (err) {
+      if (err instanceof JobMayHaveStartedError) {
+        this.logger.error({ msg: 'the delete job may have started, the record stays BEING_DELETED', logContext, ...jobData, err });
+        throw err;
+      }
+      this.logger.error({ msg: 'failed starting the deletion, reverting the record status', logContext, ...jobData, err });
+      await this.revertBeingDeleted(record.id);
+      throw err;
+    }
   }
 
   public async updateMetadata(recordId: string, update: UpdatePayload): Promise<AckResponse> {
@@ -122,6 +140,15 @@ export class RecordManager {
     await this.validator.validateAgainstServices(payload, productData);
 
     return { relativePaths: files.relativePaths, productData };
+  }
+
+  private async revertBeingDeleted(recordId: string): Promise<void> {
+    const logContext = { ...this.logContext, function: this.revertBeingDeleted.name };
+    try {
+      await this.catalogClient.changeStatus(recordId, productStatusSchema.enum.UNPUBLISHED);
+    } catch (err) {
+      this.logger.error({ msg: 'failed reverting the record status, it stays BEING_DELETED', logContext, recordId, err });
+    }
   }
 
   private toJobRecordMetadata(ingestionPayload: Ingestion3DPayload, productData: ProductShapefileRow): JobRecordMetadata {

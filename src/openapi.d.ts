@@ -56,7 +56,7 @@ export type paths = {
     post?: never;
     /**
      * Start a delete process flow
-     * @description Validates the record can be deleted and creates a Jobnik delete job.
+     * @description Validates the record can be deleted (exists, UNPUBLISHED, not QuantizedMeshDTMBest, not managed by extractable-management), sets it to BEING_DELETED and creates a Jobnik 3D-Delete job. The status is reverted to UNPUBLISHED when the deletion could not start, and stays BEING_DELETED when the job may have started.
      */
     delete: operations['deleteRecord'];
     options?: never;
@@ -152,7 +152,7 @@ export type components = {
     };
     validationResponse: {
       isValid: boolean;
-      /** @description Why the request is not valid, only when isValid is false */
+      /** @description Why the check failed, only when isValid is false */
       message?: string;
     };
     ackResponse: {
@@ -295,6 +295,24 @@ export interface operations {
       };
       /** @description Record not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+      /** @description The record is managed by extractable-management */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+      /** @description An internal or external service failed */
+      500: {
         headers: {
           [name: string]: unknown;
         };

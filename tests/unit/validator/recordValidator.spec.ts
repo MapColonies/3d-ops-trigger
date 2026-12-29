@@ -7,7 +7,14 @@ import type { ConfigType } from '@src/common/config';
 import type { ExtractableClient } from '@src/externalServices/extractable/extractableClient';
 import type { CatalogClient } from '@src/externalServices/catalog/catalogClient';
 import { ERROR_METADATA_PRODUCT_NAME_UNIQUE, type ValidationManager } from '@src/validator/validationManager';
-import { ERROR_RECORD_BEING_DELETED, ERROR_RECORD_EXTRACTABLE, ERROR_RECORD_NOT_FOUND, ERROR_UPDATE_EMPTY } from '@src/validator/constants';
+import {
+  ERROR_DELETE_PRODUCT_TYPE,
+  ERROR_DELETE_STATUS,
+  ERROR_RECORD_BEING_DELETED,
+  ERROR_RECORD_EXTRACTABLE,
+  ERROR_RECORD_NOT_FOUND,
+  ERROR_UPDATE_EMPTY,
+} from '@src/validator/constants';
 
 const buildRecord = (overrides: Partial<CatalogRecordResponse> = {}): CatalogRecordResponse =>
   ({
@@ -153,6 +160,20 @@ describe('RecordValidator', function () {
       validationManager.validateRegion.mockRejectedValue(new Error('invalid region'));
 
       await expect(validator.validateRecordUpdate(buildRecord(), { region: ['Mars'] })).rejects.toThrow('invalid region');
+    });
+  });
+
+  describe('validateDeletable', function () {
+    it('should accept an UNPUBLISHED record', function () {
+      expect(validator.validateDeletable(buildRecord())).toBe(true);
+    });
+
+    it.each(['PUBLISHED', 'BEING_DELETED'])('should throw 400 for a %s record', function (productStatus) {
+      expect(() => validator.validateDeletable(buildRecord({ productStatus } as Partial<CatalogRecordResponse>))).toThrow(ERROR_DELETE_STATUS);
+    });
+
+    it('should throw 400 for a QuantizedMeshDTMBest record', function () {
+      expect(() => validator.validateDeletable(buildRecord({ productType: 'QuantizedMeshDTMBest' }))).toThrow(ERROR_DELETE_PRODUCT_TYPE);
     });
   });
 });

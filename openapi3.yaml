@@ -83,7 +83,7 @@ paths:
       tags:
         - record
       summary: Start a delete process flow
-      description: Validates the record can be deleted and creates a Jobnik delete job.
+      description: Validates the record can be deleted (exists, UNPUBLISHED, not QuantizedMeshDTMBest, not managed by extractable-management), sets it to BEING_DELETED and creates a Jobnik 3D-Delete job. The status is reverted to UNPUBLISHED when the deletion could not start, and stays BEING_DELETED when the job may have started.
       parameters:
         - $ref: '#/components/parameters/recordId'
       responses:
@@ -101,6 +101,18 @@ paths:
                 $ref: '#/components/schemas/error'
         404:
           description: Record not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        409:
+          description: The record is managed by extractable-management
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        500:
+          description: An internal or external service failed
           content:
             application/json:
               schema:
@@ -330,7 +342,7 @@ components:
           type: boolean
         message:
           type: string
-          description: Why the request is not valid, only when isValid is false
+          description: Why the check failed, only when isValid is false
     ackResponse:
       type: object
       required:

@@ -10,6 +10,7 @@ import type { TilesetReader } from '@src/extractor/tilesetReader';
 import type { TilesetValidator } from '@src/validator/tilesetValidator';
 import type { JobnikClient } from '@src/externalServices/jobnik/jobnikClient';
 import type { RecordValidator } from '@src/validator/recordValidator';
+import { JobMayHaveStartedError } from '@src/externalServices/jobnik/errors';
 import type { CatalogClient } from '@src/externalServices/catalog/catalogClient';
 
 describe('RecordManager', function () {
@@ -20,13 +21,14 @@ describe('RecordManager', function () {
     validateAgainstServices: ReturnType<typeof vi.fn>;
     validateFootprint: ReturnType<typeof vi.fn>;
   };
-  let jobnikClient: { createIngestionJob: ReturnType<typeof vi.fn> };
+  let jobnikClient: { createIngestionJob: ReturnType<typeof vi.fn>; createDeleteJob: ReturnType<typeof vi.fn> };
   let recordValidator: {
     resolveRecord: ReturnType<typeof vi.fn>;
     parseRecordUpdate: ReturnType<typeof vi.fn>;
     validateNotBeingDeleted: ReturnType<typeof vi.fn>;
     validateNotExtractable: ReturnType<typeof vi.fn>;
     validateRecordUpdate: ReturnType<typeof vi.fn>;
+    validateDeletable: ReturnType<typeof vi.fn>;
   };
   let catalogClient: { updateRecord: ReturnType<typeof vi.fn>; changeStatus: ReturnType<typeof vi.fn> };
   let filesValidator: { resolveIngestionFiles: ReturnType<typeof vi.fn>; validateIngestionFiles: ReturnType<typeof vi.fn> };
@@ -66,13 +68,14 @@ describe('RecordManager', function () {
       validateAgainstServices: vi.fn().mockResolvedValue(true),
       validateFootprint: vi.fn().mockReturnValue(true),
     };
-    jobnikClient = { createIngestionJob: vi.fn().mockResolvedValue(jobResponse) };
+    jobnikClient = { createIngestionJob: vi.fn().mockResolvedValue(jobResponse), createDeleteJob: vi.fn().mockResolvedValue(jobResponse) };
     recordValidator = {
       resolveRecord: vi.fn().mockResolvedValue(record),
       parseRecordUpdate: vi.fn((update: unknown) => update),
       validateNotBeingDeleted: vi.fn().mockReturnValue(true),
       validateNotExtractable: vi.fn().mockResolvedValue(true),
       validateRecordUpdate: vi.fn().mockResolvedValue(true),
+      validateDeletable: vi.fn().mockReturnValue(true),
     };
     catalogClient = { updateRecord: vi.fn().mockResolvedValue(undefined), changeStatus: vi.fn().mockResolvedValue(undefined) };
     filesValidator = { resolveIngestionFiles: vi.fn().mockReturnValue(files), validateIngestionFiles: vi.fn().mockResolvedValue(true) };
@@ -325,11 +328,58 @@ describe('RecordManager', function () {
   });
 
   describe('deleteRecord', function () {
-    it('should return a job response', function () {
-      const result = manager.deleteRecord('rec-1');
+    it('should set the record to BEING_DELETED and create the delete job', async function () {
+      await expect(manager.deleteRecord('rec-1')).resolves.toEqual(jobResponse);
+      expect(catalogClient.changeStatus).toHaveBeenCalledExactlyOnceWith('rec-1', 'BEING_DELETED');
+      expect(jobnikClient.createDeleteJob).toHaveBeenCalledWith({ recordId: 'rec-1', productId: 'p-1', productName: 'paris' });
+      expect(catalogClient.changeStatus.mock.invocationCallOrder[0]).toBeLessThan(jobnikClient.createDeleteJob.mock.invocationCallOrder[0] ?? 0);
+    });
 
-      expect(result.jobId).toBeTypeOf('string');
-      expect(result.status).toBeTypeOf('string');
+    it('should not change the status when the record cannot be deleted', async function () {
+      recordValidator.validateDeletable.mockImplementation(() => {
+        throw new Error('not deletable');
+      });
+
+      await expect(manager.deleteRecord('rec-1')).rejects.toThrow('not deletable');
+      expect(catalogClient.changeStatus).not.toHaveBeenCalled();
+      expect(jobnikClient.createDeleteJob).not.toHaveBeenCalled();
+    });
+
+    it('should not change the status of a record managed by extractable-management', async function () {
+      recordValidator.validateNotExtractable.mockRejectedValue(new Error('extractable'));
+
+      await expect(manager.deleteRecord('rec-1')).rejects.toThrow('extractable');
+      expect(catalogClient.changeStatus).not.toHaveBeenCalled();
+      expect(jobnikClient.createDeleteJob).not.toHaveBeenCalled();
+    });
+
+    it('should revert the record to UNPUBLISHED when the job cannot be created', async function () {
+      jobnikClient.createDeleteJob.mockRejectedValue(new Error('jobnik down'));
+
+      await expect(manager.deleteRecord('rec-1')).rejects.toThrow('jobnik down');
+      expect(catalogClient.changeStatus).toHaveBeenLastCalledWith('rec-1', 'UNPUBLISHED');
+    });
+
+    it('should revert the record to UNPUBLISHED without creating a job when the status change fails', async function () {
+      catalogClient.changeStatus.mockRejectedValueOnce(new Error('answer lost'));
+
+      await expect(manager.deleteRecord('rec-1')).rejects.toThrow('answer lost');
+      expect(catalogClient.changeStatus).toHaveBeenLastCalledWith('rec-1', 'UNPUBLISHED');
+      expect(jobnikClient.createDeleteJob).not.toHaveBeenCalled();
+    });
+
+    it('should still throw the job error when the revert fails too', async function () {
+      jobnikClient.createDeleteJob.mockRejectedValue(new Error('jobnik down'));
+      catalogClient.changeStatus.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('catalog down'));
+
+      await expect(manager.deleteRecord('rec-1')).rejects.toThrow('jobnik down');
+    });
+
+    it('should keep the record BEING_DELETED when the delete job may have started', async function () {
+      jobnikClient.createDeleteJob.mockRejectedValue(new JobMayHaveStartedError('may have started'));
+
+      await expect(manager.deleteRecord('rec-1')).rejects.toThrow('may have started');
+      expect(catalogClient.changeStatus).toHaveBeenCalledExactlyOnceWith('rec-1', 'BEING_DELETED');
     });
   });
 

@@ -12,6 +12,7 @@ import {
   type IngestionJobData,
   type JobData3D,
   type JobRecordMetadata,
+  type JobType3D,
   type Jobs3D,
   type LogContext,
   type Stages3D,
@@ -22,6 +23,7 @@ import { ARCHIVE_EXTENSION, TILESET_FILENAME } from '../../extractor/constants';
 import type { JobResponse } from '../../record/models/recordManager';
 import type { RelativePaths } from '../../validator/interfaces';
 import type { ProductIdentity, StagePlan } from './interfaces';
+import { JobMayHaveStartedError } from './errors';
 import {
   ERROR_JOBNIK_CREATE_JOB,
   ERROR_JOBNIK_JOB_ABORTED,
@@ -97,29 +99,46 @@ export class JobnikClient {
     const jobIdentity: JobData3D = { recordId, productId: metadata.productId, productName: metadata.productName };
     const jobData: IngestionJobData = { ...jobIdentity, metadata };
     this.logger.info({ msg: 'creating ingestion job in Jobnik', logContext, ...jobIdentity, modelPath: relativePaths.modelPath });
+    return this.createJob(JOB_TYPES.ingestion, jobData, this.planIngestionStages(recordId, relativePaths));
+  }
 
-    const plan = this.planIngestionStages(recordId, relativePaths);
+  public async createDeleteJob(jobData: JobData3D): Promise<JobResponse> {
+    const logContext = { ...this.logContext, function: this.createDeleteJob.name };
+    this.logger.info({ msg: 'creating delete job in Jobnik', logContext, ...jobData });
+    return this.createJob(JOB_TYPES.delete, jobData, this.planDeleteStages(jobData.recordId));
+  }
+
+  private async createJob(type: JobType3D, jobData: JobData3D | IngestionJobData, plan: StagePlan[]): Promise<JobResponse> {
+    const logContext = { ...this.logContext, function: this.createJob.name };
+    const { recordId, productId, productName } = jobData;
+    const jobIdentity: JobData3D = { recordId, productId, productName };
     const producer = this.sdk.getProducer();
 
     let job: Job;
     try {
-      job = await producer.createJob({ name: JOB_TYPES.ingestion, data: jobData, userMetadata: {} });
+      job = await producer.createJob({ name: type, data: jobData, userMetadata: {} });
     } catch (err) {
-      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, ...jobIdentity, err });
+      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, type, ...jobIdentity, err });
       throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, ERROR_JOBNIK_CREATE_JOB, false);
     }
 
+    let mayHaveStarted = false;
     try {
       const stages = await this.createStages(job.id, plan);
-      await this.createTasksFromLastStage(stages);
+      await this.createTasksFromLastStage(stages.slice(1));
+      mayHaveStarted = true;
+      await this.createTasksFromLastStage(stages.slice(0, 1));
     } catch (err) {
-      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, jobId: job.id, ...jobIdentity, err });
+      this.logger.error({ msg: ERROR_JOBNIK_CREATE_JOB, logContext, type, jobId: job.id, ...jobIdentity, err });
       const aborted = await this.abortJob(job.id);
-      const outcome = aborted ? ERROR_JOBNIK_JOB_ABORTED : ERROR_JOBNIK_JOB_NOT_ABORTED;
-      throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, `${ERROR_JOBNIK_CREATE_JOB}, job ${job.id} ${outcome}`, false);
+      const message = `${ERROR_JOBNIK_CREATE_JOB}, job ${job.id} ${aborted ? ERROR_JOBNIK_JOB_ABORTED : ERROR_JOBNIK_JOB_NOT_ABORTED}`;
+      if (mayHaveStarted || !aborted) {
+        throw new JobMayHaveStartedError(message);
+      }
+      throw new AppError('jobnik', StatusCodes.INTERNAL_SERVER_ERROR, message, false);
     }
 
-    this.logger.info({ msg: 'ingestion job created', logContext, jobId: job.id, ...jobIdentity, stages: plan.map((stage) => stage.type) });
+    this.logger.info({ msg: 'job created', logContext, type, jobId: job.id, ...jobIdentity, stages: plan.map((stage) => stage.type) });
     return { jobId: job.id, status: job.status };
   }
 
@@ -164,6 +183,14 @@ export class JobnikClient {
       { type: STAGE_TYPES.finalize, data: { tilesetPath }, task: {} }
     );
     return plan;
+  }
+
+  private planDeleteStages(recordId: string): StagePlan[] {
+    return [
+      { type: STAGE_TYPES.deleteFiles, data: { storageProvider: STORAGE_PROVIDERS.S3, dir: recordId }, task: {} },
+      { type: STAGE_TYPES.deleteParts, data: {}, task: {} },
+      { type: STAGE_TYPES.finalize, data: {}, task: {} },
+    ];
   }
 
   private async abortJob(jobId: JobId): Promise<boolean> {

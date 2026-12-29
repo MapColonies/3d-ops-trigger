@@ -1,14 +1,23 @@
 import type { Logger } from '@map-colonies/js-logger';
 import { StatusCodes } from 'http-status-codes';
 import { inject, injectable } from 'tsyringe';
-import { AppError, productStatusSchema, type CatalogRecordResponse, type LogContext } from '@map-colonies/3d-shared';
+import { AppError, Layer3DProductTypes, productStatusSchema, type CatalogRecordResponse, type LogContext } from '@map-colonies/3d-shared';
 import { SERVICES } from '@common/constants';
 import type { ConfigType } from '@common/config';
 import { CatalogClient } from '../externalServices/catalog/catalogClient';
 import { ExtractableClient } from '../externalServices/extractable/extractableClient';
 import { ERROR_METADATA_PRODUCT_NAME_UNIQUE, ValidationManager } from './validationManager';
 import { recordUpdateSchema, type RecordUpdate } from './schemas';
-import { ERROR_RECORD_BEING_DELETED, ERROR_RECORD_EXTRACTABLE, ERROR_RECORD_NOT_FOUND, ERROR_UPDATE_EMPTY } from './constants';
+import {
+  ERROR_DELETE_PRODUCT_TYPE,
+  ERROR_DELETE_STATUS,
+  ERROR_RECORD_BEING_DELETED,
+  ERROR_RECORD_EXTRACTABLE,
+  ERROR_RECORD_NOT_FOUND,
+  ERROR_UPDATE_EMPTY,
+} from './constants';
+
+const UNDELETABLE_PRODUCT_TYPE: string = Layer3DProductTypes.QUANTIZED_MESH_DTM_BEST;
 
 @injectable()
 export class RecordValidator {
@@ -91,6 +100,19 @@ export class RecordValidator {
     const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
     if (failure) {
       throw failure.reason as Error;
+    }
+    return true;
+  }
+
+  public validateDeletable(record: CatalogRecordResponse): boolean {
+    const logContext = { ...this.logContext, function: this.validateDeletable.name };
+    if (record.productType === UNDELETABLE_PRODUCT_TYPE) {
+      this.logger.error({ msg: ERROR_DELETE_PRODUCT_TYPE, logContext, recordId: record.id, productType: record.productType });
+      throw new AppError('badRequest', StatusCodes.BAD_REQUEST, ERROR_DELETE_PRODUCT_TYPE, true);
+    }
+    if (record.productStatus !== productStatusSchema.enum.UNPUBLISHED) {
+      this.logger.error({ msg: ERROR_DELETE_STATUS, logContext, recordId: record.id, productStatus: record.productStatus });
+      throw new AppError('badRequest', StatusCodes.BAD_REQUEST, ERROR_DELETE_STATUS, true);
     }
     return true;
   }
