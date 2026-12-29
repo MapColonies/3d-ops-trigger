@@ -63,7 +63,7 @@ export type paths = {
     head?: never;
     /**
      * Update metadata for a record
-     * @description Updates the given fields in the catalog. Rejected while the record is BEING_DELETED.
+     * @description Updates the given fields in the catalog. Rejected while the record is BEING_DELETED or when it is managed by extractable-management.
      */
     patch: operations['updateRecord'];
     trace?: never;
@@ -83,7 +83,7 @@ export type paths = {
     head?: never;
     /**
      * Update the publish/unpublish status of a record
-     * @description Rejected while the record is BEING_DELETED.
+     * @description Rejected while the record is BEING_DELETED or when it is managed by extractable-management.
      */
     patch: operations['updateRecordStatus'];
     trace?: never;
@@ -347,7 +347,7 @@ export interface operations {
           'application/json': components['schemas']['error'];
         };
       };
-      /** @description Another record or a running ingestion job already has the product name */
+      /** @description The record is managed by extractable-management, or another record or a running ingestion job already has the product name */
       409: {
         headers: {
           [name: string]: unknown;
@@ -403,6 +403,15 @@ export interface operations {
       };
       /** @description Record not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+      /** @description The record is managed by extractable-management */
+      409: {
         headers: {
           [name: string]: unknown;
         };

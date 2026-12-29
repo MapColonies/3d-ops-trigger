@@ -110,7 +110,7 @@ paths:
       tags:
         - record
       summary: Update metadata for a record
-      description: Updates the given fields in the catalog. Rejected while the record is BEING_DELETED.
+      description: Updates the given fields in the catalog. Rejected while the record is BEING_DELETED or when it is managed by extractable-management.
       parameters:
         - $ref: '#/components/parameters/recordId'
       requestBody:
@@ -139,7 +139,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/error'
         409:
-          description: Another record or a running ingestion job already has the product name
+          description: The record is managed by extractable-management, or another record or a running ingestion job already has the product name
           content:
             application/json:
               schema:
@@ -156,7 +156,7 @@ paths:
       tags:
         - record
       summary: Update the publish/unpublish status of a record
-      description: Rejected while the record is BEING_DELETED.
+      description: Rejected while the record is BEING_DELETED or when it is managed by extractable-management.
       parameters:
         - $ref: '#/components/parameters/recordId'
       requestBody:
@@ -180,6 +180,12 @@ paths:
                 $ref: '#/components/schemas/error'
         404:
           description: Record not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        409:
+          description: The record is managed by extractable-management
           content:
             application/json:
               schema:

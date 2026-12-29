@@ -25,6 +25,7 @@ describe('RecordManager', function () {
     resolveRecord: ReturnType<typeof vi.fn>;
     parseRecordUpdate: ReturnType<typeof vi.fn>;
     validateNotBeingDeleted: ReturnType<typeof vi.fn>;
+    validateNotExtractable: ReturnType<typeof vi.fn>;
     validateRecordUpdate: ReturnType<typeof vi.fn>;
   };
   let catalogClient: { updateRecord: ReturnType<typeof vi.fn>; changeStatus: ReturnType<typeof vi.fn> };
@@ -70,6 +71,7 @@ describe('RecordManager', function () {
       resolveRecord: vi.fn().mockResolvedValue(record),
       parseRecordUpdate: vi.fn((update: unknown) => update),
       validateNotBeingDeleted: vi.fn().mockReturnValue(true),
+      validateNotExtractable: vi.fn().mockResolvedValue(true),
       validateRecordUpdate: vi.fn().mockResolvedValue(true),
     };
     catalogClient = { updateRecord: vi.fn().mockResolvedValue(undefined), changeStatus: vi.fn().mockResolvedValue(undefined) };
@@ -337,8 +339,16 @@ describe('RecordManager', function () {
 
       expect(result.message).toContain('rec-1');
       expect(recordValidator.validateNotBeingDeleted).toHaveBeenCalledWith(record);
+      expect(recordValidator.validateNotExtractable).toHaveBeenCalledWith(record);
       expect(recordValidator.validateRecordUpdate).toHaveBeenCalledWith(record, { description: 'x' });
       expect(catalogClient.updateRecord).toHaveBeenCalledWith('rec-1', { description: 'x' });
+    });
+
+    it('should not update a record managed by extractable-management', async function () {
+      recordValidator.validateNotExtractable.mockRejectedValue(new Error('extractable'));
+
+      await expect(manager.updateMetadata('rec-1', { description: 'x' })).rejects.toThrow('extractable');
+      expect(catalogClient.updateRecord).not.toHaveBeenCalled();
     });
 
     it('should not read the record when the update is invalid', async function () {
@@ -357,6 +367,7 @@ describe('RecordManager', function () {
 
       expect(result.message).toContain('PUBLISHED');
       expect(recordValidator.validateNotBeingDeleted).toHaveBeenCalledWith(record);
+      expect(recordValidator.validateNotExtractable).toHaveBeenCalledWith(record);
       expect(catalogClient.changeStatus).toHaveBeenCalledWith('rec-1', 'PUBLISHED');
     });
 
