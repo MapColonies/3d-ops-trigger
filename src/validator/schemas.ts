@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   classificationSchema,
   descriptionSchema,
+  ingestion3DPayloadSchema,
   keywordsSchema,
   productNameSchema,
   productSubTypeSchema,
@@ -21,3 +22,7 @@ export const recordUpdateSchema = z
   .strict();
 
 export type RecordUpdate = z.infer<typeof recordUpdateSchema>;
+
+export const validationPayloadSchema = ingestion3DPayloadSchema.partial({ productType: true, classification: true, region: true });
+
+export type ParsedValidationPayload = z.infer<typeof validationPayloadSchema>;

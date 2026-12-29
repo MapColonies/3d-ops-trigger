@@ -44,14 +44,14 @@ paths:
       operationId: validateRecord
       tags:
         - record
-      summary: Validate an ingestion request without creating a job
-      description: Runs every check of POST /record. A request that fails a check returns 200 with isValid false and the reason. 400 is only for a body that does not match the schema.
+      summary: Validate the ingestion files and product without creating a job
+      description: Runs the checks of POST /record. Only the three paths are required, so it can be called before the user fills the other fields. classification and region are checked against lookup-tables only when they are sent. A request that fails a check returns 200 with isValid false and the reason. 400 is only for a body that does not match the schema.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ingestionPayload'
+              $ref: '#/components/schemas/validationPayload'
       responses:
         200:
           description: Validation result
@@ -251,14 +251,18 @@ components:
         message:
           type: string
     ingestionPayload:
+      required:
+        - productType
+        - classification
+        - region
+      allOf:
+        - $ref: '#/components/schemas/validationPayload'
+    validationPayload:
       type: object
       required:
         - modelPath
         - productShapefilePath
         - metadataShapefilePath
-        - productType
-        - classification
-        - region
       properties:
         modelPath:
           type: string
