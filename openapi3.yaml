@@ -39,6 +39,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/error'
+  /record/product:
+    get:
+      operationId: getProduct
+      tags:
+        - record
+      summary: Read the product data from Product.shp
+      description: Runs the same Product.shp checks as an ingestion request and returns the data of the file. Nothing is created, and the model, the catalog, lookup-tables and Jobnik are not checked.
+      parameters:
+        - $ref: '#/components/parameters/productShapefilePath'
+      responses:
+        200:
+          description: The product data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/productResponse'
+        400:
+          description: The path is missing or outside the base path, a file is missing, or Product.shp is not valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        500:
+          description: The product files could not be checked, for example because the share is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
   /record/{id}:
     delete:
       operationId: deleteRecord
@@ -143,6 +171,15 @@ components:
       description: The record identifier
       schema:
         type: string
+    productShapefilePath:
+      name: productShapefilePath
+      in: query
+      required: true
+      description: Full share path (must start with the configured base path) to the product shapefile (shape/Product.shp), URL-encoded. .shx, .dbf, .prj (WGS84) and .cpg (UTF-8) must sit next to it
+      schema:
+        type: string
+        minLength: 1
+      example: '\\domtest\models\paris\shape\Product.shp'
   schemas:
     error:
       type: object
@@ -219,6 +256,168 @@ components:
           enum:
             - PUBLISHED
             - UNPUBLISHED
+    productResponse:
+      type: object
+      description: The product data as read from Product.shp. An optional field that is empty in the file is left out
+      required:
+        - productId
+        - productName
+        - srsId
+        - srsName
+        - producerName
+        - productionSystem
+        - productionSystemVersion
+        - tilesVersion
+        - productionTimeUTC
+        - imagingTimeBeginUTC
+        - imagingTimeEndUTC
+        - minResolutionMeter
+        - maxResolutionMeter
+        - maxAbsoluteAccuracyCEP90
+        - maxAbsoluteAccuracyLEP90
+        - sensors
+        - footprint
+      properties:
+        productId:
+          type: string
+          description: External id of the product (prodID)
+          example: 'PRS'
+        productName:
+          type: string
+          description: Name of the product (prodName)
+          example: 'paris'
+        srsId:
+          type: string
+          description: EPSG code of the reference system (srsId)
+          example: '4326'
+        srsName:
+          type: string
+          description: Name of the reference system (srsName)
+          example: 'WGS84GEO'
+        producerName:
+          type: string
+          description: Name of the producer (producer)
+          example: 'IGNFR'
+        productionSystem:
+          type: string
+          description: Production system (prodSys)
+          example: 'Photomesh'
+        productionSystemVersion:
+          type: string
+          description: Version of the production system (prodVer)
+          example: '7.8'
+        tilesVersion:
+          type: string
+          description: 3D Tiles version of the model (tilesVer)
+          example: '1.0'
+        productionTimeUTC:
+          type: string
+          format: date-time
+          description: Production time of the product (prodDate)
+          example: '2025-07-10T00:00:00.000Z'
+        imagingTimeBeginUTC:
+          type: string
+          format: date-time
+          description: Oldest imaging date of the parts (dateStart)
+          example: '2025-07-06T00:00:00.000Z'
+        imagingTimeEndUTC:
+          type: string
+          format: date-time
+          description: Newest imaging date of the parts (dateEnd)
+          example: '2025-07-08T00:00:00.000Z'
+        minResolutionMeter:
+          type: number
+          description: Minimum resolution in meters (minResM)
+          example: 0.5
+        maxResolutionMeter:
+          type: number
+          description: Maximum resolution in meters (maxResM)
+          example: 1
+        maxAbsoluteAccuracyCEP90:
+          type: number
+          description: Maximum absolute CEP90 accuracy (absCep90)
+          example: 2.5
+        maxAbsoluteAccuracyLEP90:
+          type: number
+          description: Maximum absolute LEP90 accuracy (absLep90)
+          example: 3
+        maxAbsoluteAccuracySEP90:
+          type: number
+          nullable: true
+          description: Maximum absolute SEP90 accuracy (absSep90)
+          example: 4
+        maxRelativeAccuracyCEP90:
+          type: number
+          nullable: true
+          description: Maximum relative CEP90 accuracy (relCep90)
+          example: 1
+        maxRelativeAccuracyLEP90:
+          type: number
+          nullable: true
+          description: Maximum relative LEP90 accuracy (relLep90)
+          example: 1.5
+        maxRelativeAccuracySEP90:
+          type: number
+          nullable: true
+          description: Maximum relative SEP90 accuracy (relSep90)
+          example: 2
+        sensors:
+          type: array
+          items:
+            type: string
+          description: Sensors used for the product (sensors)
+          example:
+            - OTHER
+        footprint:
+          $ref: '#/components/schemas/footprint'
+    footprint:
+      description: Footprint of the product, the geometry of the single feature in Product.shp
+      oneOf:
+        - $ref: '#/components/schemas/polygon'
+        - $ref: '#/components/schemas/multiPolygon'
+      example:
+        type: Polygon
+        coordinates: [[[2.33, 48.85], [2.35, 48.85], [2.35, 48.87], [2.33, 48.87], [2.33, 48.85]]]
+    position:
+      type: array
+      minItems: 2
+      maxItems: 3
+      items:
+        type: number
+    polygon:
+      type: object
+      required:
+        - type
+        - coordinates
+      properties:
+        type:
+          type: string
+          enum:
+            - Polygon
+        coordinates:
+          type: array
+          items:
+            type: array
+            items:
+              $ref: '#/components/schemas/position'
+    multiPolygon:
+      type: object
+      required:
+        - type
+        - coordinates
+      properties:
+        type:
+          type: string
+          enum:
+            - MultiPolygon
+        coordinates:
+          type: array
+          items:
+            type: array
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/position'
     jobResponse:
       type: object
       required:

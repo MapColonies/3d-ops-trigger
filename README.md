@@ -11,6 +11,7 @@ Entry point for 3D operations — **ingest, delete, update, publish/unpublish**.
 | Endpoint | Method | Summary |
 | --- | --- | --- |
 | `/record` | POST | Start an ingestion flow (validate, create Jobnik ingestion job) |
+| `/record/product` | GET | Read the product data from `Product.shp`, without creating anything |
 | `/record/{id}` | DELETE | Validate deletability, create Jobnik delete job |
 | `/record/{id}` | PATCH | Update metadata for a record |
 | `/record/status/{id}` | PATCH | Publish / unpublish a record |

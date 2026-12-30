@@ -1,5 +1,7 @@
+import { chmod, cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { jsLogger } from '@map-colonies/js-logger';
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { trace } from '@opentelemetry/api';
 import httpStatusCodes from 'http-status-codes';
@@ -10,6 +12,14 @@ import { getApp } from '@src/app';
 import { SERVICES } from '@common/constants';
 import { getConfig, initConfig, type LookupTablesConfig } from '@src/common/config';
 import type { IngestionPayload } from '@src/record/models/recordManager';
+import { ERROR_PRODUCT_SINGLE_FEATURE } from '@src/extractor/constants';
+import {
+  ERROR_CPG_NOT_UTF8,
+  ERROR_PATH_OUTSIDE_BASE,
+  ERROR_PRJ_NOT_WGS84,
+  ERROR_SHAPEFILE_FORMAT,
+  ERROR_SHAPEFILE_NOT_IN_SHAPE,
+} from '@src/validator/filesValidator';
 import { ERROR_JOB_IN_FLIGHT } from '@src/validator/validationManager';
 import { startFakeJobnik, type FakeJobnik } from '@tests/helpers/fakeJobnik';
 
@@ -269,6 +279,129 @@ describe('record', function () {
 
         expect(response).toSatisfyApiSpec();
         expect(response.status).toBe(httpStatusCodes.INTERNAL_SERVER_ERROR);
+      });
+    });
+  });
+
+  describe('GET /record/product', function () {
+    let modelFolder: string;
+    let productShapefilePath: string;
+
+    beforeEach(async function () {
+      const pvPath = getConfig().get('paths.pvPath');
+      modelFolder = await mkdtemp(join(pvPath, 'product-'));
+      await cp(join(pvPath, 'paris/shape'), join(modelFolder, 'shape'), { recursive: true });
+      productShapefilePath = `\\\\domtest\\models\\${basename(modelFolder)}\\shape\\Product.shp`;
+    });
+
+    afterEach(async function () {
+      await rm(modelFolder, { recursive: true, force: true });
+    });
+
+    describe('Happy Path 🙂', function () {
+      it('should return 200 and the product data without creating a job', async function () {
+        const response = await requestSender.getProduct({ queryParams: { productShapefilePath } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.OK);
+        expect(response.body).toEqual({
+          footprint: {
+            type: 'Polygon',
+            coordinates: [
+              [
+                [2.33, 48.85],
+                [2.33, 48.87],
+                [2.35, 48.87],
+                [2.35, 48.85],
+                [2.33, 48.85],
+              ],
+            ],
+          },
+          productId: 'PRS',
+          productName: 'paris',
+          srsId: '4326',
+          srsName: 'WGS84GEO',
+          producerName: 'IGNFR',
+          productionSystem: 'sys',
+          productionSystemVersion: '1',
+          tilesVersion: '1.0',
+          productionTimeUTC: '2025-07-10T00:00:00.000Z',
+          imagingTimeBeginUTC: '2025-07-06T00:00:00.000Z',
+          imagingTimeEndUTC: '2025-07-08T00:00:00.000Z',
+          minResolutionMeter: 0.5,
+          maxResolutionMeter: 1,
+          maxAbsoluteAccuracyCEP90: 2.5,
+          maxAbsoluteAccuracyLEP90: 3,
+          maxRelativeAccuracyCEP90: 1,
+          maxRelativeAccuracyLEP90: 1.5,
+          sensors: ['OTHER'],
+        });
+        expect(jobnik.calls.job).toBeUndefined();
+      });
+    });
+
+    describe('Bad Path 😡', function () {
+      it.each([
+        ['missing', {}, "request/query must have required property 'productShapefilePath'"],
+        ['empty', { productShapefilePath: '' }, "Empty value found for query parameter 'productShapefilePath'"],
+      ])('should return 400 when productShapefilePath is %s', async function (_case, queryParams, message) {
+        const response = await requestSender.getProduct({ queryParams: queryParams as { productShapefilePath: string } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+        expect(response.body).toHaveProperty('message', message);
+      });
+
+      it.each([
+        ['is outside the base path', '\\\\other\\share\\paris\\shape\\Product.shp', `productShapefilePath: ${ERROR_PATH_OUTSIDE_BASE}`],
+        ['is not a .shp file', '\\\\domtest\\models\\paris\\shape\\Product.dbf', ERROR_SHAPEFILE_FORMAT],
+        ['is not in the shape folder', '\\\\domtest\\models\\paris\\data\\Product.shp', ERROR_SHAPEFILE_NOT_IN_SHAPE],
+        [
+          'does not exist',
+          '\\\\domtest\\models\\paris\\shape\\None.shp',
+          'missing files: paris/shape/None.shp, paris/shape/None.shx, paris/shape/None.dbf, paris/shape/None.prj, paris/shape/None.cpg',
+        ],
+        [
+          'holds more than one feature',
+          '\\\\domtest\\models\\paris\\shape\\ShapeMetadata.shp',
+          `Product shapefile is not valid: ${ERROR_PRODUCT_SINGLE_FEATURE}`,
+        ],
+      ])('should return 400 when the file %s', async function (_case, path, message) {
+        const response = await requestSender.getProduct({ queryParams: { productShapefilePath: path } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+        expect(response.body).toHaveProperty('message', message);
+      });
+
+      it.each([
+        ['Product.prj', 'PROJCS["WGS_1984_UTM_Zone_36N"]', `Product.prj: ${ERROR_PRJ_NOT_WGS84}`],
+        ['Product.cpg', 'ISO-8859-1', `Product.cpg: ${ERROR_CPG_NOT_UTF8}`],
+        ['Product.shp', 'not a shapefile', 'Failed to read product shapefile: Product.shp shapefile is corrupted or unreadable'],
+      ])('should return 400 when the content of %s is not valid', async function (file, content, message) {
+        await writeFile(join(modelFolder, 'shape', file), content);
+
+        const response = await requestSender.getProduct({ queryParams: { productShapefilePath } });
+
+        expect(response).toSatisfyApiSpec();
+        expect(response.status).toBe(httpStatusCodes.BAD_REQUEST);
+        expect(response.body).toHaveProperty('message', message);
+      });
+    });
+
+    describe('Sad Path 😥', function () {
+      it.skipIf(process.getuid?.() === 0)('should return 500 when the folder cannot be accessed', async function () {
+        const shapeFolder = join(modelFolder, 'shape');
+        await chmod(shapeFolder, 0o000);
+
+        try {
+          const response = await requestSender.getProduct({ queryParams: { productShapefilePath } });
+
+          expect(response).toSatisfyApiSpec();
+          expect(response.status).toBe(httpStatusCodes.INTERNAL_SERVER_ERROR);
+        } finally {
+          await chmod(shapeFolder, 0o755);
+        }
       });
     });
   });
