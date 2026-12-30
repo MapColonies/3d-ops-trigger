@@ -9,3 +9,4 @@ helm
 reports
 .release-please-manifest.json
 HANDOFF.md
+bundledApi.yaml

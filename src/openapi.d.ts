@@ -134,154 +134,27 @@ export type components = {
     };
     /** @description The product data as read from Product.shp. An optional field that is empty in the file is left out */
     productResponse: {
-      /**
-       * @description External id of the product (prodID)
-       * @example PRS
-       */
-      productId: string;
-      /**
-       * @description Name of the product (prodName)
-       * @example paris
-       */
-      productName: string;
-      /**
-       * @description EPSG code of the reference system (srsId)
-       * @example 4326
-       */
-      srsId: string;
-      /**
-       * @description Name of the reference system (srsName)
-       * @example WGS84GEO
-       */
-      srsName: string;
-      /**
-       * @description Name of the producer (producer)
-       * @example IGNFR
-       */
-      producerName: string;
-      /**
-       * @description Production system (prodSys)
-       * @example Photomesh
-       */
-      productionSystem: string;
-      /**
-       * @description Version of the production system (prodVer)
-       * @example 7.8
-       */
-      productionSystemVersion: string;
-      /**
-       * @description 3D Tiles version of the model (tilesVer)
-       * @example 1.0
-       */
-      tilesVersion: string;
-      /**
-       * Format: date-time
-       * @description Production time of the product (prodDate)
-       * @example 2025-07-10T00:00:00.000Z
-       */
-      productionTimeUTC: string;
-      /**
-       * Format: date-time
-       * @description Oldest imaging date of the parts (dateStart)
-       * @example 2025-07-06T00:00:00.000Z
-       */
-      imagingTimeBeginUTC: string;
-      /**
-       * Format: date-time
-       * @description Newest imaging date of the parts (dateEnd)
-       * @example 2025-07-08T00:00:00.000Z
-       */
-      imagingTimeEndUTC: string;
-      /**
-       * @description Minimum resolution in meters (minResM)
-       * @example 0.5
-       */
-      minResolutionMeter: number;
-      /**
-       * @description Maximum resolution in meters (maxResM)
-       * @example 1
-       */
-      maxResolutionMeter: number;
-      /**
-       * @description Maximum absolute CEP90 accuracy (absCep90)
-       * @example 2.5
-       */
-      maxAbsoluteAccuracyCEP90: number;
-      /**
-       * @description Maximum absolute LEP90 accuracy (absLep90)
-       * @example 3
-       */
-      maxAbsoluteAccuracyLEP90: number;
-      /**
-       * @description Maximum absolute SEP90 accuracy (absSep90)
-       * @example 4
-       */
-      maxAbsoluteAccuracySEP90?: number | null;
-      /**
-       * @description Maximum relative CEP90 accuracy (relCep90)
-       * @example 1
-       */
-      maxRelativeAccuracyCEP90?: number | null;
-      /**
-       * @description Maximum relative LEP90 accuracy (relLep90)
-       * @example 1.5
-       */
-      maxRelativeAccuracyLEP90?: number | null;
-      /**
-       * @description Maximum relative SEP90 accuracy (relSep90)
-       * @example 2
-       */
-      maxRelativeAccuracySEP90?: number | null;
-      /**
-       * @description Sensors used for the product (sensors)
-       * @example [
-       *       "OTHER"
-       *     ]
-       */
-      sensors: string[];
+      productId: components['schemas']['productId'];
+      productName: components['schemas']['productName'];
+      srsId: components['schemas']['srsId'];
+      srsName: components['schemas']['srsName'];
+      producerName: components['schemas']['producerName'];
+      productionSystem: components['schemas']['productionSystem'];
+      productionSystemVersion: components['schemas']['productionSystemVersion'];
+      tilesVersion: components['schemas']['tilesVersion'];
+      productionTimeUTC: components['schemas']['productionTimeUTC'];
+      imagingTimeBeginUTC: components['schemas']['imagingTimeBeginUTC'];
+      imagingTimeEndUTC: components['schemas']['imagingTimeEndUTC'];
+      minResolutionMeter: components['schemas']['minResolutionMeter'];
+      maxResolutionMeter: components['schemas']['maxResolutionMeter'];
+      maxAbsoluteAccuracyCEP90: components['schemas']['maxAbsoluteAccuracyCEP90'];
+      maxAbsoluteAccuracyLEP90: components['schemas']['maxAbsoluteAccuracyLEP90'];
+      maxAbsoluteAccuracySEP90?: components['schemas']['maxAbsoluteAccuracySEP90'];
+      maxRelativeAccuracyCEP90?: components['schemas']['maxRelativeAccuracyCEP90'];
+      maxRelativeAccuracyLEP90?: components['schemas']['maxRelativeAccuracyLEP90'];
+      maxRelativeAccuracySEP90?: components['schemas']['maxRelativeAccuracySEP90'];
+      sensors: components['schemas']['sensors'];
       footprint: components['schemas']['footprint'];
-    };
-    /**
-     * @description Footprint of the product, the geometry of the single feature in Product.shp
-     * @example {
-     *       "type": "Polygon",
-     *       "coordinates": [
-     *         [
-     *           [
-     *             2.33,
-     *             48.85
-     *           ],
-     *           [
-     *             2.35,
-     *             48.85
-     *           ],
-     *           [
-     *             2.35,
-     *             48.87
-     *           ],
-     *           [
-     *             2.33,
-     *             48.87
-     *           ],
-     *           [
-     *             2.33,
-     *             48.85
-     *           ]
-     *         ]
-     *       ]
-     *     }
-     */
-    footprint: components['schemas']['polygon'] | components['schemas']['multiPolygon'];
-    position: number[];
-    polygon: {
-      /** @enum {string} */
-      type: 'Polygon';
-      coordinates: components['schemas']['position'][][];
-    };
-    multiPolygon: {
-      /** @enum {string} */
-      type: 'MultiPolygon';
-      coordinates: components['schemas']['position'][][][];
     };
     jobResponse: {
       jobId: string;
@@ -290,6 +163,153 @@ export type components = {
     ackResponse: {
       message: string;
     };
+    /**
+     * @description External id of the product
+     * @example SAMPLE_3D
+     */
+    productId: string;
+    /**
+     * @description Name of product
+     * @example sample
+     */
+    productName: string;
+    /**
+     * @description EPSG code of the reference system
+     * @example 4326
+     */
+    srsId: string;
+    /**
+     * @description Name of the reference system
+     * @example WGS84GEO
+     */
+    srsName: string;
+    /**
+     * @description Name of the producer (product owner)
+     * @example ACME
+     */
+    producerName: string;
+    /**
+     * @description Production system
+     * @example Photomesh
+     */
+    productionSystem: string;
+    /**
+     * @description Version of the production system
+     * @example 7.8
+     */
+    productionSystemVersion: string;
+    /**
+     * @description 3D Tiles version of the model (1.0 or above)
+     * @example 1.0
+     */
+    tilesVersion: string;
+    /**
+     * Format: date-time
+     * @description Production time (UTC) of the product
+     * @example 2025-03-01T00:00:00.000Z
+     */
+    productionTimeUTC: string;
+    /**
+     * Format: date-time
+     * @description Oldest imaging date of the parts
+     * @example 2025-01-01T00:00:00.000Z
+     */
+    imagingTimeBeginUTC: string;
+    /**
+     * Format: date-time
+     * @description Newest imaging date of the parts
+     * @example 2025-02-01T00:00:00.000Z
+     */
+    imagingTimeEndUTC: string;
+    /**
+     * @description Minimum resolution in meters
+     * @example 0.5
+     */
+    minResolutionMeter: number;
+    /**
+     * @description Maximum resolution in meters
+     * @example 2
+     */
+    maxResolutionMeter: number;
+    /**
+     * @description Maximum absolute CEP90 horizontal accuracy
+     * @example 3
+     */
+    maxAbsoluteAccuracyCEP90: number;
+    /**
+     * @description Maximum absolute LEP90 vertical accuracy
+     * @example 4
+     */
+    maxAbsoluteAccuracyLEP90: number;
+    /**
+     * @description Maximum absolute SEP90 spherical accuracy
+     * @example 5
+     */
+    maxAbsoluteAccuracySEP90: number | null;
+    /**
+     * @description Maximum relative CEP90 horizontal accuracy
+     * @example 1
+     */
+    maxRelativeAccuracyCEP90: number | null;
+    /**
+     * @description Maximum relative LEP90 vertical accuracy
+     * @example 1.5
+     */
+    maxRelativeAccuracyLEP90: number | null;
+    /**
+     * @description Maximum relative SEP90 spherical accuracy
+     * @example 2
+     */
+    maxRelativeAccuracySEP90: number | null;
+    /**
+     * @description Sensors used for the product
+     * @example [
+     *       "UAV",
+     *       "OTHER"
+     *     ]
+     */
+    sensors: string[];
+    /**
+     * @description Geographic demarcation of the product
+     * @example {
+     *       "type": "Polygon",
+     *       "coordinates": [
+     *         [
+     *           [
+     *             10.28,
+     *             20.6
+     *           ],
+     *           [
+     *             10.31,
+     *             20.6
+     *           ],
+     *           [
+     *             10.31,
+     *             20.62
+     *           ],
+     *           [
+     *             10.28,
+     *             20.62
+     *           ],
+     *           [
+     *             10.28,
+     *             20.6
+     *           ]
+     *         ]
+     *       ]
+     *     }
+     */
+    footprint:
+      | {
+          /** @enum {string} */
+          type: 'Polygon';
+          coordinates: (number[] | number[])[][];
+        }
+      | {
+          /** @enum {string} */
+          type: 'MultiPolygon';
+          coordinates: (number[] | number[])[][][];
+        };
   };
   responses: never;
   parameters: {

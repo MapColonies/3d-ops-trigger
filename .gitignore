@@ -113,3 +113,6 @@ jest_html_reporters.html
 reports
 
 config/local*.json
+
+# Bundled OpenAPI
+bundledApi.yaml

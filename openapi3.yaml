@@ -279,145 +279,47 @@ components:
         - footprint
       properties:
         productId:
-          type: string
-          description: External id of the product (prodID)
-          example: 'PRS'
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/productId'
         productName:
-          type: string
-          description: Name of the product (prodName)
-          example: 'paris'
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/productName'
         srsId:
-          type: string
-          description: EPSG code of the reference system (srsId)
-          example: '4326'
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/srsId'
         srsName:
-          type: string
-          description: Name of the reference system (srsName)
-          example: 'WGS84GEO'
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/srsName'
         producerName:
-          type: string
-          description: Name of the producer (producer)
-          example: 'IGNFR'
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/producerName'
         productionSystem:
-          type: string
-          description: Production system (prodSys)
-          example: 'Photomesh'
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/productionSystem'
         productionSystemVersion:
-          type: string
-          description: Version of the production system (prodVer)
-          example: '7.8'
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/productionSystemVersion'
         tilesVersion:
-          type: string
-          description: 3D Tiles version of the model (tilesVer)
-          example: '1.0'
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/tilesVersion'
         productionTimeUTC:
-          type: string
-          format: date-time
-          description: Production time of the product (prodDate)
-          example: '2025-07-10T00:00:00.000Z'
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/productionTimeUTC'
         imagingTimeBeginUTC:
-          type: string
-          format: date-time
-          description: Oldest imaging date of the parts (dateStart)
-          example: '2025-07-06T00:00:00.000Z'
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/imagingTimeBeginUTC'
         imagingTimeEndUTC:
-          type: string
-          format: date-time
-          description: Newest imaging date of the parts (dateEnd)
-          example: '2025-07-08T00:00:00.000Z'
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/imagingTimeEndUTC'
         minResolutionMeter:
-          type: number
-          description: Minimum resolution in meters (minResM)
-          example: 0.5
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/minResolutionMeter'
         maxResolutionMeter:
-          type: number
-          description: Maximum resolution in meters (maxResM)
-          example: 1
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/maxResolutionMeter'
         maxAbsoluteAccuracyCEP90:
-          type: number
-          description: Maximum absolute CEP90 accuracy (absCep90)
-          example: 2.5
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/maxAbsoluteAccuracyCEP90'
         maxAbsoluteAccuracyLEP90:
-          type: number
-          description: Maximum absolute LEP90 accuracy (absLep90)
-          example: 3
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/maxAbsoluteAccuracyLEP90'
         maxAbsoluteAccuracySEP90:
-          type: number
-          nullable: true
-          description: Maximum absolute SEP90 accuracy (absSep90)
-          example: 4
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/maxAbsoluteAccuracySEP90'
         maxRelativeAccuracyCEP90:
-          type: number
-          nullable: true
-          description: Maximum relative CEP90 accuracy (relCep90)
-          example: 1
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/maxRelativeAccuracyCEP90'
         maxRelativeAccuracyLEP90:
-          type: number
-          nullable: true
-          description: Maximum relative LEP90 accuracy (relLep90)
-          example: 1.5
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/maxRelativeAccuracyLEP90'
         maxRelativeAccuracySEP90:
-          type: number
-          nullable: true
-          description: Maximum relative SEP90 accuracy (relSep90)
-          example: 2
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/maxRelativeAccuracySEP90'
         sensors:
-          type: array
-          items:
-            type: string
-          description: Sensors used for the product (sensors)
-          example:
-            - OTHER
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/sensors'
         footprint:
-          $ref: '#/components/schemas/footprint'
-    footprint:
-      description: Footprint of the product, the geometry of the single feature in Product.shp
-      oneOf:
-        - $ref: '#/components/schemas/polygon'
-        - $ref: '#/components/schemas/multiPolygon'
-      example:
-        type: Polygon
-        coordinates: [[[2.33, 48.85], [2.35, 48.85], [2.35, 48.87], [2.33, 48.87], [2.33, 48.85]]]
-    position:
-      type: array
-      minItems: 2
-      maxItems: 3
-      items:
-        type: number
-    polygon:
-      type: object
-      required:
-        - type
-        - coordinates
-      properties:
-        type:
-          type: string
-          enum:
-            - Polygon
-        coordinates:
-          type: array
-          items:
-            type: array
-            items:
-              $ref: '#/components/schemas/position'
-    multiPolygon:
-      type: object
-      required:
-        - type
-        - coordinates
-      properties:
-        type:
-          type: string
-          enum:
-            - MultiPolygon
-        coordinates:
-          type: array
-          items:
-            type: array
-            items:
-              type: array
-              items:
-                $ref: '#/components/schemas/position'
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/footprint'
     jobResponse:
       type: object
       required:

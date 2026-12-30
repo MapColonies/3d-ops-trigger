@@ -16,7 +16,7 @@ Entry point for 3D operations — **ingest, delete, update, publish/unpublish**.
 | `/record/{id}` | PATCH | Update metadata for a record |
 | `/record/status/{id}` | PATCH | Publish / unpublish a record |
 
-Full OpenAPI spec: [openapi3.yaml](/openapi3.yaml). Regenerate types on spec change with `npm run generate:openapi-types`.
+Full OpenAPI spec: [openapi3.yaml](/openapi3.yaml). The product fields point to the OpenAPI file of `@map-colonies/3d-shared`, so `npm run bundle:openapi` merges both into `bundledApi.yaml` (git-ignored), which the service, the types and the tests use. The build, the tests and `npm run generate:openapi-types` run it by themselves. Regenerate types on spec change with `npm run generate:openapi-types`.
 
 ## Requirements
 
