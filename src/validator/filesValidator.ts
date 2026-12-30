@@ -69,6 +69,22 @@ export class FilesValidator {
     return true;
   }
 
+  public resolveProductFiles(productShapefilePath: string): ShapefileFiles {
+    return this.toShapefileFiles(this.toMountedPath(productShapefilePath, 'productShapefilePath'));
+  }
+
+  public async validateProductFiles(files: ShapefileFiles): Promise<boolean> {
+    const logContext = { ...this.logContext, function: this.validateProductFiles.name };
+    this.logger.info({ msg: 'product files validation start', logContext, productShapefilePath: this.toRelativePath(files.shp) });
+
+    this.validateShapefileLocation(files.shp);
+    await this.validateExistence(this.shapefilePaths(files));
+    await this.validateShapefileFormat(files);
+
+    this.logger.info({ msg: 'product files are valid', logContext, productShapefilePath: this.toRelativePath(files.shp) });
+    return true;
+  }
+
   private reject(logContext: LogContext, message: string, details: Record<string, unknown>): never {
     this.logger.error({ msg: message, logContext, ...details });
     throw new AppError('badRequest', StatusCodes.BAD_REQUEST, message, true);
@@ -101,14 +117,8 @@ export class FilesValidator {
       this.reject(logContext, ERROR_MODEL_FORMAT, { modelPath });
     }
 
-    for (const shapefilePath of [productShapefilePath, metadataShapefilePath]) {
-      if (extname(shapefilePath).toLowerCase() !== '.shp') {
-        this.reject(logContext, ERROR_SHAPEFILE_FORMAT, { shapefilePath });
-      }
-      if (basename(dirname(shapefilePath)) !== SHAPE_FOLDER) {
-        this.reject(logContext, ERROR_SHAPEFILE_NOT_IN_SHAPE, { shapefilePath });
-      }
-    }
+    this.validateShapefileLocation(productShapefilePath);
+    this.validateShapefileLocation(metadataShapefilePath);
 
     const shapeFolder = dirname(productShapefilePath);
     if (dirname(metadataShapefilePath) !== shapeFolder) {
@@ -118,6 +128,16 @@ export class FilesValidator {
     const dataFolder = join(dirname(shapeFolder), DATA_FOLDER);
     if (!modelPath.startsWith(dataFolder + sep)) {
       this.reject(logContext, ERROR_MODEL_NOT_IN_DATA, { modelPath, dataFolder });
+    }
+  }
+
+  private validateShapefileLocation(shapefilePath: string): void {
+    const logContext = { ...this.logContext, function: this.validateShapefileLocation.name };
+    if (extname(shapefilePath).toLowerCase() !== '.shp') {
+      this.reject(logContext, ERROR_SHAPEFILE_FORMAT, { shapefilePath });
+    }
+    if (basename(dirname(shapefilePath)) !== SHAPE_FOLDER) {
+      this.reject(logContext, ERROR_SHAPEFILE_NOT_IN_SHAPE, { shapefilePath });
     }
   }
 

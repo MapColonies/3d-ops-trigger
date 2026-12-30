@@ -189,4 +189,45 @@ describe('FilesValidator', function () {
 
     await expect(resolveAndValidate(validPayload)).rejects.toThrow(`Product.cpg: ${ERROR_CPG_NOT_UTF8}`);
   });
+
+  describe('product files', function () {
+    it('should resolve and accept the product files without the model and the parts metadata', async function () {
+      await rm(join(pvPath, 'paris/data'), { recursive: true });
+      await rm(join(pvPath, 'paris/shape/ShapeMetadata.shp'));
+
+      const files = validator.resolveProductFiles(share('paris/shape/Product.shp'));
+
+      expect(files.shp).toBe(join(pvPath, 'paris/shape/Product.shp'));
+      await expect(validator.validateProductFiles(files)).resolves.toBe(true);
+    });
+
+    it.each([
+      ['is outside the base path', '\\\\other\\share\\paris\\shape\\Product.shp'],
+      ['escapes the base path', share('../../etc/Product.shp')],
+    ])('should reject a path that %s', function (_case, path) {
+      expect(() => validator.resolveProductFiles(path)).toThrow(`productShapefilePath: ${ERROR_PATH_OUTSIDE_BASE}`);
+    });
+
+    it.each([
+      [ERROR_SHAPEFILE_FORMAT, 'paris/shape/Product.dbf'],
+      [ERROR_SHAPEFILE_NOT_IN_SHAPE, 'paris/data/Product.shp'],
+      [
+        'missing files: paris/shape/None.shp, paris/shape/None.shx, paris/shape/None.dbf, paris/shape/None.prj, paris/shape/None.cpg',
+        'paris/shape/None.shp',
+      ],
+    ])('should reject with "%s"', async function (message, path) {
+      await expect(validator.validateProductFiles(validator.resolveProductFiles(share(path)))).rejects.toThrow(message);
+    });
+
+    it.each([
+      ['Product.prj', UTM_PRJ, ERROR_PRJ_NOT_WGS84],
+      ['Product.cpg', 'ISO-8859-1', ERROR_CPG_NOT_UTF8],
+    ])('should reject an invalid %s', async function (file, content, message) {
+      await writeFile(join(pvPath, 'paris/shape', file), content);
+
+      const files = validator.resolveProductFiles(share('paris/shape/Product.shp'));
+
+      await expect(validator.validateProductFiles(files)).rejects.toThrow(`${file}: ${message}`);
+    });
+  });
 });

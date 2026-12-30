@@ -24,6 +24,26 @@ export type paths = {
     patch?: never;
     trace?: never;
   };
+  '/record/product': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read the product data from Product.shp
+     * @description Runs the same Product.shp checks as an ingestion request and returns the data of the file. Nothing is created, and the model, the catalog, lookup-tables and Jobnik are not checked.
+     */
+    get: operations['getProduct'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/record/{id}': {
     parameters: {
       query?: never;
@@ -112,6 +132,30 @@ export type components = {
       /** @enum {string} */
       status: 'PUBLISHED' | 'UNPUBLISHED';
     };
+    /** @description The product data as read from Product.shp. An optional field that is empty in the file is left out */
+    productResponse: {
+      productId: components['schemas']['productId'];
+      productName: components['schemas']['productName'];
+      srsId: components['schemas']['srsId'];
+      srsName: components['schemas']['srsName'];
+      producerName: components['schemas']['producerName'];
+      productionSystem: components['schemas']['productionSystem'];
+      productionSystemVersion: components['schemas']['productionSystemVersion'];
+      tilesVersion: components['schemas']['tilesVersion'];
+      productionTimeUTC: components['schemas']['productionTimeUTC'];
+      imagingTimeBeginUTC: components['schemas']['imagingTimeBeginUTC'];
+      imagingTimeEndUTC: components['schemas']['imagingTimeEndUTC'];
+      minResolutionMeter: components['schemas']['minResolutionMeter'];
+      maxResolutionMeter: components['schemas']['maxResolutionMeter'];
+      maxAbsoluteAccuracyCEP90: components['schemas']['maxAbsoluteAccuracyCEP90'];
+      maxAbsoluteAccuracyLEP90: components['schemas']['maxAbsoluteAccuracyLEP90'];
+      maxAbsoluteAccuracySEP90?: components['schemas']['maxAbsoluteAccuracySEP90'];
+      maxRelativeAccuracyCEP90?: components['schemas']['maxRelativeAccuracyCEP90'];
+      maxRelativeAccuracyLEP90?: components['schemas']['maxRelativeAccuracyLEP90'];
+      maxRelativeAccuracySEP90?: components['schemas']['maxRelativeAccuracySEP90'];
+      sensors: components['schemas']['sensors'];
+      footprint: components['schemas']['footprint'];
+    };
     jobResponse: {
       jobId: string;
       status: string;
@@ -119,11 +163,163 @@ export type components = {
     ackResponse: {
       message: string;
     };
+    /**
+     * @description External id of the product
+     * @example SAMPLE_3D
+     */
+    productId: string;
+    /**
+     * @description Name of product
+     * @example sample
+     */
+    productName: string;
+    /**
+     * @description EPSG code of the reference system
+     * @example 4326
+     */
+    srsId: string;
+    /**
+     * @description Name of the reference system
+     * @example WGS84GEO
+     */
+    srsName: string;
+    /**
+     * @description Name of the producer (product owner)
+     * @example ACME
+     */
+    producerName: string;
+    /**
+     * @description Production system
+     * @example Photomesh
+     */
+    productionSystem: string;
+    /**
+     * @description Version of the production system
+     * @example 7.8
+     */
+    productionSystemVersion: string;
+    /**
+     * @description 3D Tiles version of the model (1.0 or above)
+     * @example 1.0
+     */
+    tilesVersion: string;
+    /**
+     * Format: date-time
+     * @description Production time (UTC) of the product
+     * @example 2025-03-01T00:00:00.000Z
+     */
+    productionTimeUTC: string;
+    /**
+     * Format: date-time
+     * @description Oldest imaging date of the parts
+     * @example 2025-01-01T00:00:00.000Z
+     */
+    imagingTimeBeginUTC: string;
+    /**
+     * Format: date-time
+     * @description Newest imaging date of the parts
+     * @example 2025-02-01T00:00:00.000Z
+     */
+    imagingTimeEndUTC: string;
+    /**
+     * @description Minimum resolution in meters
+     * @example 0.5
+     */
+    minResolutionMeter: number;
+    /**
+     * @description Maximum resolution in meters
+     * @example 2
+     */
+    maxResolutionMeter: number;
+    /**
+     * @description Maximum absolute CEP90 horizontal accuracy
+     * @example 3
+     */
+    maxAbsoluteAccuracyCEP90: number;
+    /**
+     * @description Maximum absolute LEP90 vertical accuracy
+     * @example 4
+     */
+    maxAbsoluteAccuracyLEP90: number;
+    /**
+     * @description Maximum absolute SEP90 spherical accuracy
+     * @example 5
+     */
+    maxAbsoluteAccuracySEP90: number | null;
+    /**
+     * @description Maximum relative CEP90 horizontal accuracy
+     * @example 1
+     */
+    maxRelativeAccuracyCEP90: number | null;
+    /**
+     * @description Maximum relative LEP90 vertical accuracy
+     * @example 1.5
+     */
+    maxRelativeAccuracyLEP90: number | null;
+    /**
+     * @description Maximum relative SEP90 spherical accuracy
+     * @example 2
+     */
+    maxRelativeAccuracySEP90: number | null;
+    /**
+     * @description Sensors used for the product
+     * @example [
+     *       "UAV",
+     *       "OTHER"
+     *     ]
+     */
+    sensors: string[];
+    /**
+     * @description Geographic demarcation of the product
+     * @example {
+     *       "type": "Polygon",
+     *       "coordinates": [
+     *         [
+     *           [
+     *             10.28,
+     *             20.6
+     *           ],
+     *           [
+     *             10.31,
+     *             20.6
+     *           ],
+     *           [
+     *             10.31,
+     *             20.62
+     *           ],
+     *           [
+     *             10.28,
+     *             20.62
+     *           ],
+     *           [
+     *             10.28,
+     *             20.6
+     *           ]
+     *         ]
+     *       ]
+     *     }
+     */
+    footprint:
+      | {
+          /** @enum {string} */
+          type: 'Polygon';
+          coordinates: (number[] | number[])[][];
+        }
+      | {
+          /** @enum {string} */
+          type: 'MultiPolygon';
+          coordinates: (number[] | number[])[][][];
+        };
   };
   responses: never;
   parameters: {
     /** @description The record identifier */
     recordId: string;
+    /**
+     * @description Full share path (must start with the configured base path) to the product shapefile (shape/Product.shp), URL-encoded. .shx, .dbf, .prj (WGS84) and .cpg (UTF-8) must sit next to it
+     * @example \\domtest\models\paris\shape\Product.shp
+     */
+    productShapefilePath: string;
   };
   requestBodies: never;
   headers: never;
@@ -163,6 +359,50 @@ export interface operations {
         };
       };
       /** @description An internal or external service (lookup-tables / catalog / Jobnik) or the tileset validator failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+    };
+  };
+  getProduct: {
+    parameters: {
+      query: {
+        /**
+         * @description Full share path (must start with the configured base path) to the product shapefile (shape/Product.shp), URL-encoded. .shx, .dbf, .prj (WGS84) and .cpg (UTF-8) must sit next to it
+         * @example \\domtest\models\paris\shape\Product.shp
+         */
+        productShapefilePath: components['parameters']['productShapefilePath'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The product data */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['productResponse'];
+        };
+      };
+      /** @description The path is missing or outside the base path, a file is missing, or Product.shp is not valid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['error'];
+        };
+      };
+      /** @description The product files could not be checked, for example because the share is not available */
       500: {
         headers: {
           [name: string]: unknown;

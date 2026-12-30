@@ -20,6 +20,7 @@ const dependencyAlias = {
 
 export default defineConfig({
   test: {
+    globalSetup: ['./tests/configurations/bundleOpenapi.globalSetup.ts'],
     projects: [
       {
         test: {

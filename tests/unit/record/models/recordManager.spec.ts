@@ -16,7 +16,12 @@ describe('RecordManager', function () {
     validateFootprint: ReturnType<typeof vi.fn>;
   };
   let jobnikClient: { createIngestionJob: ReturnType<typeof vi.fn> };
-  let filesValidator: { resolveIngestionFiles: ReturnType<typeof vi.fn>; validateIngestionFiles: ReturnType<typeof vi.fn> };
+  let filesValidator: {
+    resolveIngestionFiles: ReturnType<typeof vi.fn>;
+    validateIngestionFiles: ReturnType<typeof vi.fn>;
+    resolveProductFiles: ReturnType<typeof vi.fn>;
+    validateProductFiles: ReturnType<typeof vi.fn>;
+  };
   let productReader: { read: ReturnType<typeof vi.fn> };
   let tilesetReader: { readTileset: ReturnType<typeof vi.fn>; calculateModelPolygon: ReturnType<typeof vi.fn> };
   let tilesetValidator: {
@@ -52,7 +57,12 @@ describe('RecordManager', function () {
       validateFootprint: vi.fn().mockReturnValue(true),
     };
     jobnikClient = { createIngestionJob: vi.fn().mockResolvedValue(jobResponse) };
-    filesValidator = { resolveIngestionFiles: vi.fn().mockReturnValue(files), validateIngestionFiles: vi.fn().mockResolvedValue(true) };
+    filesValidator = {
+      resolveIngestionFiles: vi.fn().mockReturnValue(files),
+      validateIngestionFiles: vi.fn().mockResolvedValue(true),
+      resolveProductFiles: vi.fn().mockReturnValue(files.product),
+      validateProductFiles: vi.fn().mockResolvedValue(true),
+    };
     productReader = { read: vi.fn().mockResolvedValue({ ...product, footprint }) };
     tilesetReader = { readTileset: vi.fn().mockResolvedValue(tileset), calculateModelPolygon: vi.fn().mockReturnValue(modelPolygon) };
     tilesetValidator = {
@@ -259,6 +269,38 @@ describe('RecordManager', function () {
       expect(tilesetValidator.validateProductTilesVersion).toHaveBeenCalledWith('1.1', tileset, files.modelPath);
       expect(validator.validateAgainstServices).not.toHaveBeenCalled();
       expect(jobnikClient.createIngestionJob).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getProduct', function () {
+    it('should return the product data of the validated shapefile', async function () {
+      const result = await manager.getProduct('paris/shape/Product.shp');
+
+      expect(result).toEqual({ ...product, footprint });
+      expect(filesValidator.resolveProductFiles).toHaveBeenCalledWith('paris/shape/Product.shp');
+      expect(filesValidator.validateProductFiles).toHaveBeenCalledWith(files.product);
+      expect(productReader.read).toHaveBeenCalledWith(files.product.shp);
+    });
+
+    it('should not check the model or the services, and not create a job', async function () {
+      await manager.getProduct('paris/shape/Product.shp');
+
+      expect(tilesetValidator.validate).not.toHaveBeenCalled();
+      expect(validator.validateAgainstServices).not.toHaveBeenCalled();
+      expect(jobnikClient.createIngestionJob).not.toHaveBeenCalled();
+    });
+
+    it('should not read the product when its files are invalid', async function () {
+      filesValidator.validateProductFiles.mockRejectedValue(new Error('missing files'));
+
+      await expect(manager.getProduct('paris/shape/Product.shp')).rejects.toThrow('missing files');
+      expect(productReader.read).not.toHaveBeenCalled();
+    });
+
+    it('should reject when the product shapefile is invalid', async function () {
+      productReader.read.mockRejectedValue(new Error('invalid product'));
+
+      await expect(manager.getProduct('paris/shape/Product.shp')).rejects.toThrow('invalid product');
     });
   });
 

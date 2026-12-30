@@ -6,10 +6,11 @@ import type { RecordManager } from '@src/record/models/recordManager';
 
 type Handler = (req: Request, res: Response, next: NextFunction) => unknown;
 
-type ManagerMethod = 'createIngestion' | 'deleteRecord' | 'updateMetadata' | 'updateStatus';
+type ManagerMethod = 'createIngestion' | 'getProduct' | 'deleteRecord' | 'updateMetadata' | 'updateStatus';
 
 const handlers: [keyof RecordController, ManagerMethod][] = [
   ['createRecord', 'createIngestion'],
+  ['getProduct', 'getProduct'],
   ['deleteRecord', 'deleteRecord'],
   ['updateRecord', 'updateMetadata'],
   ['updateRecordStatus', 'updateStatus'],
@@ -21,11 +22,12 @@ describe('RecordController', function () {
   let res: Response;
   let next: NextFunction;
 
-  const request = { params: { id: 'rec-1' }, body: {} } as unknown as Request;
+  const request = { params: { id: 'rec-1' }, query: { productShapefilePath: 'paris/shape/Product.shp' }, body: {} } as unknown as Request;
 
   beforeEach(async function () {
     manager = {
       createIngestion: vi.fn().mockResolvedValue({ jobId: 'job-1', status: 'PENDING' }),
+      getProduct: vi.fn().mockResolvedValue({ productId: 'p-1' }),
       deleteRecord: vi.fn().mockReturnValue({ jobId: 'job-2', status: 'PENDING' }),
       updateMetadata: vi.fn().mockReturnValue({ message: 'ok' }),
       updateStatus: vi.fn().mockReturnValue({ message: 'ok' }),
@@ -41,6 +43,12 @@ describe('RecordController', function () {
     expect(manager[managerMethod]).toHaveBeenCalled();
     expect(res.json).toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it('should pass the product shapefile path from the query to the manager', async function () {
+    await (controller.getProduct as unknown as Handler)(request, res, next);
+
+    expect(manager.getProduct).toHaveBeenCalledExactlyOnceWith('paris/shape/Product.shp');
   });
 
   it.each(handlers)('should pass manager errors to next (%s)', async function (handlerName, managerMethod) {

@@ -39,6 +39,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/error'
+  /record/product:
+    get:
+      operationId: getProduct
+      tags:
+        - record
+      summary: Read the product data from Product.shp
+      description: Runs the same Product.shp checks as an ingestion request and returns the data of the file. Nothing is created, and the model, the catalog, lookup-tables and Jobnik are not checked.
+      parameters:
+        - $ref: '#/components/parameters/productShapefilePath'
+      responses:
+        200:
+          description: The product data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/productResponse'
+        400:
+          description: The path is missing or outside the base path, a file is missing, or Product.shp is not valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        500:
+          description: The product files could not be checked, for example because the share is not available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
   /record/{id}:
     delete:
       operationId: deleteRecord
@@ -143,6 +171,15 @@ components:
       description: The record identifier
       schema:
         type: string
+    productShapefilePath:
+      name: productShapefilePath
+      in: query
+      required: true
+      description: Full share path (must start with the configured base path) to the product shapefile (shape/Product.shp), URL-encoded. .shx, .dbf, .prj (WGS84) and .cpg (UTF-8) must sit next to it
+      schema:
+        type: string
+        minLength: 1
+      example: '\\domtest\models\paris\shape\Product.shp'
   schemas:
     error:
       type: object
@@ -219,6 +256,70 @@ components:
           enum:
             - PUBLISHED
             - UNPUBLISHED
+    productResponse:
+      type: object
+      description: The product data as read from Product.shp. An optional field that is empty in the file is left out
+      required:
+        - productId
+        - productName
+        - srsId
+        - srsName
+        - producerName
+        - productionSystem
+        - productionSystemVersion
+        - tilesVersion
+        - productionTimeUTC
+        - imagingTimeBeginUTC
+        - imagingTimeEndUTC
+        - minResolutionMeter
+        - maxResolutionMeter
+        - maxAbsoluteAccuracyCEP90
+        - maxAbsoluteAccuracyLEP90
+        - sensors
+        - footprint
+      properties:
+        productId:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/productId'
+        productName:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/productName'
+        srsId:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/srsId'
+        srsName:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/srsName'
+        producerName:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/producerName'
+        productionSystem:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/productionSystem'
+        productionSystemVersion:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/productionSystemVersion'
+        tilesVersion:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/tilesVersion'
+        productionTimeUTC:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/productionTimeUTC'
+        imagingTimeBeginUTC:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/imagingTimeBeginUTC'
+        imagingTimeEndUTC:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/imagingTimeEndUTC'
+        minResolutionMeter:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/minResolutionMeter'
+        maxResolutionMeter:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/maxResolutionMeter'
+        maxAbsoluteAccuracyCEP90:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/maxAbsoluteAccuracyCEP90'
+        maxAbsoluteAccuracyLEP90:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/maxAbsoluteAccuracyLEP90'
+        maxAbsoluteAccuracySEP90:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/maxAbsoluteAccuracySEP90'
+        maxRelativeAccuracyCEP90:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/maxRelativeAccuracyCEP90'
+        maxRelativeAccuracyLEP90:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/maxRelativeAccuracyLEP90'
+        maxRelativeAccuracySEP90:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/maxRelativeAccuracySEP90'
+        sensors:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/sensors'
+        footprint:
+          $ref: './node_modules/@map-colonies/3d-shared/openapi/catalogRecord.yaml#/components/schemas/footprint'
     jobResponse:
       type: object
       required:

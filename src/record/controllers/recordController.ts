@@ -31,6 +31,18 @@ export class RecordController {
     }
   };
 
+  public getProduct: TypedRequestHandlers['getProduct'] = async (req, res, next) => {
+    const logContext = { ...this.logContext, function: this.getProduct.name };
+    const { productShapefilePath } = req.query;
+    try {
+      const product = await this.manager.getProduct(productShapefilePath);
+      return res.status(StatusCodes.OK).json(product);
+    } catch (err) {
+      this.logger.error({ msg: 'failed to read product data', logContext, err, productShapefilePath });
+      return next(err);
+    }
+  };
+
   public deleteRecord: TypedRequestHandlers['deleteRecord'] = (req, res, next) => {
     const logContext = { ...this.logContext, function: this.deleteRecord.name };
     const { id } = req.params;

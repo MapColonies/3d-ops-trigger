@@ -15,6 +15,7 @@ import { JobnikClient } from '../../externalServices/jobnik/jobnikClient';
 export type IngestionPayload = components['schemas']['ingestionPayload'];
 export type UpdatePayload = components['schemas']['updatePayload'];
 export type StatusPayload = components['schemas']['statusPayload'];
+export type ProductResponse = components['schemas']['productResponse'];
 export type JobResponse = components['schemas']['jobResponse'];
 export type AckResponse = components['schemas']['ackResponse'];
 
@@ -57,6 +58,24 @@ export class RecordManager {
     const metadata = this.toJobRecordMetadata(ingestionPayload, productData);
 
     return this.jobnikClient.createIngestionJob(recordId, files.relativePaths, metadata);
+  }
+
+  public async getProduct(productShapefilePath: string): Promise<ProductResponse> {
+    const logContext = { ...this.logContext, function: this.getProduct.name };
+    this.logger.info({ msg: 'reading product data', logContext, productShapefilePath });
+
+    const files = this.filesValidator.resolveProductFiles(productShapefilePath);
+    await this.filesValidator.validateProductFiles(files);
+    const product = await this.productReader.read(files.shp);
+
+    this.logger.info({
+      msg: 'product data was read',
+      logContext,
+      productShapefilePath,
+      productId: product.productId,
+      productName: product.productName,
+    });
+    return product;
   }
 
   public deleteRecord(id: string): JobResponse {
