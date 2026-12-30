@@ -75,13 +75,13 @@ export class FilesValidator {
 
   public async validateProductFiles(files: ShapefileFiles): Promise<boolean> {
     const logContext = { ...this.logContext, function: this.validateProductFiles.name };
-    this.logger.info({ msg: 'product files validation start', logContext, productShapefilePath: files.shp });
+    this.logger.info({ msg: 'product files validation start', logContext, productShapefilePath: this.toRelativePath(files.shp) });
 
     this.validateShapefileLocation(files.shp);
     await this.validateExistence(this.shapefilePaths(files));
     await this.validateShapefileFormat(files);
 
-    this.logger.info({ msg: 'product files are valid', logContext, productShapefilePath: files.shp });
+    this.logger.info({ msg: 'product files are valid', logContext, productShapefilePath: this.toRelativePath(files.shp) });
     return true;
   }
 
